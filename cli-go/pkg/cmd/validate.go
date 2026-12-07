@@ -1,11 +1,13 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sort"
 	"strings"
 
+	"github.com/vdibart/polis-cli/cli-go/pkg/displaycheck"
 	"github.com/vdibart/polis-cli/cli-go/pkg/sitecheck"
 )
 
@@ -30,14 +32,18 @@ func handleValidate(args []string) {
 
 	// Witness checks may fetch a discovery service's key; that fetch carries this
 	// run's request id (SIGNET epic 32 E8).
+	// So may the comparison of the key history with the record of the discovery
+	// service the site's witness set names.
 	dsKeys := sitecheck.NewDSKeyLookup(nil, requestID)
+	dsRecords := sitecheck.NewDSRecordLookup(nil, requestID)
+	local := sitecheck.LocalOptions{DSKeys: dsKeys, DSRecords: dsRecords, CLIThemesDir: findCLIThemesDir()}
 
 	var report *sitecheck.Report
 	switch {
 	case target == "":
-		report = sitecheck.RunLocalWithThemes(getDataDir(), dsKeys, findCLIThemesDir())
+		report = sitecheck.RunLocalOptions(getDataDir(), local)
 	case isLocalPath(target):
-		report = sitecheck.RunLocalWithThemes(target, dsKeys, findCLIThemesDir())
+		report = sitecheck.RunLocalOptions(target, local)
 	default:
 		url := target
 		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
@@ -45,8 +51,26 @@ func handleValidate(args []string) {
 		}
 		r := sitecheck.NewRemote()
 		r.DSKeys = dsKeys
+		r.DSRecords = dsRecords
 		if isSiteRoot(url) {
 			report = r.RunSite(url)
+			// Not a polis site: perhaps a display website, one showing a polis
+			// site's content. Its confirmation file leads to the site.
+			if report.FatalError != "" {
+				dsURL := os.Getenv("DISCOVERY_SERVICE_URL")
+				if dsURL == "" {
+					dsURL = DefaultDiscoveryServiceURL
+				}
+				dc := &displaycheck.Checker{Sites: r, DiscoveryURL: dsURL}
+				var redirect *displaycheck.RedirectError
+				if d, err := dc.Run(strings.TrimRight(url, "/")); err == nil {
+					report = d
+				} else if errors.As(err, &redirect) {
+					report.FatalError += "; and " + redirect.Error()
+				} else {
+					report.FatalError += "; and no /.well-known/polis-projection either, so this address is neither a polis site nor a display website"
+				}
+			}
 		} else {
 			report = r.RunArtifact(url)
 		}
@@ -107,6 +131,7 @@ var familyOrder = []string{
 	sitecheck.FamilyIdentity,
 	sitecheck.FamilyBundle,
 	sitecheck.FamilyAgents,
+	sitecheck.FamilyDisplay,
 }
 
 func printReport(r *sitecheck.Report) {
@@ -185,6 +210,22 @@ func printReport(r *sitecheck.Report) {
 	}
 	if r.Totals.Failed == 0 {
 		fmt.Println("[✓] Nothing checked was found wrong.")
+	}
+
+	// A display website's report carries each polis site it displays, each
+	// validated as a whole.
+	for _, s := range r.Sources {
+		fmt.Printf("\n──────── the polis site it displays ────────\n\n")
+		printReport(s)
+	}
+	// One verdict for the whole, so a failure in a site it displays cannot
+	// sit unseen under the website's own clean line.
+	if len(r.Sources) > 0 {
+		if r.OK() {
+			fmt.Println("\n[✓] Overall: the website and every site it displays: nothing checked was found wrong.")
+		} else {
+			fmt.Println("\n[x] Overall: something checked failed, on the website or a site it displays (see ✗ above).")
+		}
 	}
 }
 

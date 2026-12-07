@@ -18,7 +18,9 @@ its design stops.
 |---|---|
 | [User manual](webapp/user/user-manual.md) | **start here in a browser**: everything the web interface does |
 | [Connect your AI](webapp/user/connect-your-ai.md) | let an AI assistant you use work on your site, under a permission you give and can withdraw |
+| [MCP preferred](general/mcp-preferred.md) | why polis would rather you used it through your AI, and why some settings live only there |
 | [Themes](general/guides/themes.md) | switch your site's theme, or write your own CSS-only one |
+| [Put a button in a post](general/guides/buttons-in-posts.md) | mark a link as an action (a tip jar, a sign-up) so your site draws it as a button, and choose its colours |
 | [Set your terms](signet/guides/set-your-terms.md) | say how others may use your work |
 | [Policy and licence](general/concepts/policy-and-licence.md) | who may reach you, against what may be done with your work: two different things |
 | [Who holds your key](general/security/who-holds-your-key.md) | on polis.pub or on your own machine: what each means, what you can check, and how to take your key back |

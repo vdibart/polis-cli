@@ -63,8 +63,12 @@ type profileItem struct {
 	Published      string             `json:"published,omitempty"`       // alias of LastActive for renderer parity
 	PublishedHuman string             `json:"published_human,omitempty"` // relative form ("2h ago")
 	RecentPost     *profileRecentPost `json:"recent_post,omitempty"`
+	// NoPosts: the site said it has no post, so a card can say "no posts
+	// yet". Absent when nobody could tell (the site was not asked, or did
+	// not answer).
+	NoPosts bool `json:"no_posts,omitempty"`
 	// AuthorAvatar carries the profile's avatar config so the SPA can render
-	// the same 28px chip the stream shows. Resolved by attachProfileAvatars;
+	// the same 28px chip the stream shows. Resolved by withProfileAvatars;
 	// a deterministic hue fallback is synthesized when the author has no
 	// custom avatar, so every row gets one.
 	AuthorAvatar *render.AvatarConfig `json:"author_avatar,omitempty"`
@@ -432,4 +436,24 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// withProfileAvatars gives each profile its site's own avatar, the one its
+// posts' cards show (buildAuthorAvatars: the site's published avatar, cached,
+// else the hue every card falls back to for that site).
+func (s *Server) withProfileAvatars(items []profileItem) {
+	if len(items) == 0 {
+		return
+	}
+	stand := make([]feed.CachedFeedItem, len(items))
+	for i, it := range items {
+		// buildAuthorAvatars answers by item address: each profile's is its domain.
+		stand[i] = feed.CachedFeedItem{AuthorDomain: it.AuthorDomain, URL: it.AuthorDomain}
+	}
+	avatars := s.buildAuthorAvatars(stand)
+	for i := range items {
+		if av := avatars[items[i].AuthorDomain]; av != nil {
+			items[i].AuthorAvatar = av
+		}
+	}
 }

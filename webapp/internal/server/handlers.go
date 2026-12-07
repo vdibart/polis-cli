@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/vdibart/polis-cli/cli-go/pkg/ops"
 	"github.com/vdibart/polis-cli/webapp/internal/api"
+	"html"
 	"io"
 	"io/fs"
 	"log"
@@ -16,12 +17,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/vdibart/polis-cli/cli-go/pkg/blessing"
-	"github.com/vdibart/polis-cli/cli-go/pkg/bundle"
 	"github.com/vdibart/polis-cli/cli-go/pkg/comment"
 	"github.com/vdibart/polis-cli/cli-go/pkg/discovery"
 	"github.com/vdibart/polis-cli/cli-go/pkg/dm"
@@ -35,7 +36,6 @@ import (
 	"github.com/vdibart/polis-cli/cli-go/pkg/site"
 	"github.com/vdibart/polis-cli/cli-go/pkg/storage"
 	"github.com/vdibart/polis-cli/cli-go/pkg/stream"
-	"github.com/vdibart/polis-cli/cli-go/pkg/theme"
 	polisurl "github.com/vdibart/polis-cli/cli-go/pkg/url"
 )
 
@@ -480,7 +480,10 @@ type Automation struct {
 	Enabled     bool   `json:"enabled"`
 }
 
-// handleThemeSwitch handles POST /api/settings/theme to switch the site theme.
+// handleThemeSwitch serves /v1/site/theme (site.set_theme). ⭐ The switch is
+// the action layer's (ops.SetTheme), shared with polis site set theme: its
+// checks (reserved, unknown, a theme the shape cannot draw), the stylesheet,
+// the render and the event. This handler reads the body and answers.
 func (s *Server) handleThemeSwitch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -494,71 +497,27 @@ func (s *Server) handleThemeSwitch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	if req.Theme == "" {
-		http.Error(w, "theme is required", http.StatusBadRequest)
+	switched, err := ops.SetTheme(r.Context(), ops.ThemeSite{
+		Site:         s.Site(),
+		CLIThemesDir: s.CLIThemesDir,
+		NewRenderer:  func() (ops.SiteRenderer, error) { return s.newPageRenderer() },
+		Emit:         s.LogEvent,
+		Warn:         s.LogError,
+	}, req.Theme)
+	if errors.Is(err, ops.ErrThemeRefused) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	// Reserved themes cannot be selected as a personal theme. sols is the
-	// logged-out landing theme; stardust is reserved for why.polis.pub. (A
-	// tenant can still be put on a reserved theme via registry.json directly —
-	// this only blocks user selection.)
-	if theme.IsReserved(req.Theme) {
-		http.Error(w, req.Theme+" is reserved and cannot be selected as a personal theme", http.StatusBadRequest)
-		return
-	}
-
-	// Validate that the theme exists
-	themes, err := theme.ListThemes(s.Site(), s.CLIThemesDir)
 	if err != nil {
-		s.LogError("theme switch: failed to list themes: %v", err)
-		http.Error(w, "Failed to list themes", http.StatusInternalServerError)
-		return
-	}
-	found := false
-	for _, t := range themes {
-		if t == req.Theme {
-			found = true
-			break
-		}
-	}
-	if !found {
-		http.Error(w, "Unknown theme: "+req.Theme, http.StatusBadRequest)
-		return
-	}
-	// ⛔ And one this site's shape can draw, as the picker offers: checked
-	// before anything is changed, so a refused switch leaves the site as it was.
-	shape, _ := bundle.GetActiveShapeName(s.Site())
-	if !theme.OfferedForShape(req.Theme, shape) {
-		http.Error(w, req.Theme+" is not offered for this site's shape ("+shape+")", http.StatusBadRequest)
-		return
-	}
-
-	// Update manifest and copy CSS
-	if err := theme.SetActiveTheme(s.Site(), req.Theme); err != nil {
-		s.LogError("theme switch: set active theme failed: %v", err)
+		s.LogError("theme switch: %v", err)
 		http.Error(w, "Failed to set theme: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := theme.CopyCSS(s.Site(), s.CLIThemesDir, req.Theme); err != nil {
-		s.LogError("theme switch: copy CSS failed: %v", err)
-		http.Error(w, "Failed to copy theme CSS: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	// Re-render entire site with new theme
-	if err := s.RenderSite(); err != nil {
-		s.LogError("theme switch: render site failed: %v", err)
-		// Non-fatal — theme files are updated, render can be retried
-	}
-
-	s.LogEvent("pub.polis.site.theme_switch", map[string]interface{}{
-		"theme": req.Theme,
-	})
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"success": true,
-		"theme":   req.Theme,
+		"theme":   switched.Theme,
 	})
 }
 
@@ -1315,7 +1274,7 @@ func makeExcerpt(markdown string, maxLen int) string {
 			clean = append(clean, s)
 		}
 	}
-	text := strings.Join(clean, " ")
+	text := excerptText(strings.Join(clean, " "))
 	if len(text) <= maxLen {
 		return text
 	}
@@ -1325,6 +1284,34 @@ func makeExcerpt(markdown string, maxLen int) string {
 		cut = maxLen
 	}
 	return text[:cut] + "…"
+}
+
+// excerptTag is an HTML tag written in a post's markdown; excerptCutTag is
+// one an excerpt was cut in the middle of, at its end.
+var (
+	excerptTag    = regexp.MustCompile(`</?[A-Za-z][^<>]*>`)
+	excerptCutTag = regexp.MustCompile(`</?[A-Za-z][^<>]*$`)
+)
+
+// excerptText is an excerpt as the plain text a card shows: markdown may
+// carry HTML (a line break, an action link), and the card draws an excerpt
+// as text, so a tag would show as markup. Tags go (their words stay), as
+// does a tag the cut left half-written at the end; entities are decoded and
+// spaces collapsed. It also cleans an excerpt made and stored before it
+// existed, so the answer runs it again (toStreamItemResponses).
+func excerptText(s string) string {
+	if !strings.ContainsAny(s, "<&") {
+		return s
+	}
+	cut := strings.HasSuffix(s, "…")
+	t := strings.TrimSuffix(s, "…")
+	t = excerptTag.ReplaceAllString(t, " ")
+	t = excerptCutTag.ReplaceAllString(t, "")
+	t = strings.Join(strings.Fields(html.UnescapeString(t)), " ")
+	if cut && t != "" {
+		t += "…"
+	}
+	return t
 }
 
 // stripFrontmatter removes YAML frontmatter (---...---) from content.

@@ -32,12 +32,13 @@ and writable by the other. They no longer share a **feature set**.
 | `dm` | — | ✅ | encrypted direct messages |
 | `license` | — | ✅ | outbound licence |
 | `mcp` | — | ✅ | an MCP server over stdio for an agent on this machine, with tools generated from a site's own API description and calls to its `/v1`. ⭐ **Not a parity gap worth closing** — it is a client of the site API, not a site operation, and needs the Go MCP SDK |
+| `projection` | — | ✅ | the other websites authorised to display this site: checks a website's `/.well-known/polis-projection`, then signs and withdraws `projection` attestations ([`spec/attestation.md`](../signet/spec/attestation.md) §4.2). Bash has no `attest` command, so a bash user authorises a display by hand against that section, and so also gets no warning when the website's domain is a registered polis site of its own (`GET /v1/sites/check?domain=` answers that by hand). The reverse check, in `register`, is in both |
 | `recover` | — | ✅ | `recover sign` signs a sign-in recovery challenge with the key you hold, under the `polis-recovery` namespace. ⭐ **Not a parity gap worth closing** — it is a convenience over `ssh-keygen -Y sign -n polis-recovery`, which the setup screen shows and which works with the same key, so a bash user signs by hand |
-| `site` | — | ✅ | `site set author-name` / `site set avatar` edit `.well-known/polis` through the lossless writer; `site rewrite-unsigned` is the escape hatch for a signed file a newer polis wrote. ⭐ **Not a parity gap worth closing for the edits** — bash edits the document with `jq`, which already keeps every member. ⚠️ **The escape hatch has no bash counterpart** — bash's one refusing writer (tags) points at the Go CLI's: see *Signed files a newer polis wrote — refused, never re-signed* below |
+| `site` | — | ✅ | `site set author-name` / `site set avatar` edit `.well-known/polis` through the lossless writer; `site rewrite-unsigned` is the escape hatch for a signed file a newer polis wrote. ⭐ **Not a parity gap worth closing for the edits** — bash edits the document with `jq`, which already keeps every member. ⚠️ **The escape hatch has no bash counterpart** — bash's one refusing writer (tags) points at the Go CLI's: see *Signed files a newer polis wrote — refused, never re-signed* below. ⚠️ **`site set theme` has no bash counterpart**: it runs the API's theme switch in-process (the action layer's one implementation, with its refusals of a reserved theme and of one the site's shape cannot draw). A bash user edits `active_theme` in `.polis/bundles/registry.json` by hand and runs `polis render`, which none of those checks guard |
 | `serve` | — | ✅ | webapp-only; **not a divergence** — bash has no HTTP server by design |
 | `validate` | — | ✅ | site verification — per-URL JSON records, index consistency across all four entry types. Bash has no counterpart, so a bash user checks a record by hand against [`spec/attestation.md`](../signet/spec/attestation.md) §9. ⚠️ **Judge and Patrol are Go-only hosted actors**; their checks of registration attestations and retired-key resolution have no bash surface to diverge from |
 
-**Eleven Go-only commands** (ten, not counting `serve`). **Zero bash-only commands.** bash is a strict subset.
+**Twelve Go-only commands** (eleven, not counting `serve`). **Zero bash-only commands.** bash is a strict subset.
 
 ## Behavioural divergence within shared commands
 
@@ -64,7 +65,7 @@ and writable by the other. They no longer share a **feature set**.
 | `render` and `site/custom.css` | ❌ writes `styles.css` from the theme alone, so a site's own CSS is dropped on a bash render. Not fixed: bash is feature-frozen, and the site's own CSS is set only through the web app | ✅ every writer of `styles.css` appends `site/custom.css` after the theme ([content system](../general/concepts/content-system.md#the-sites-own-css--sitecustomcss)) |
 | `follow` blessing | ⛔ blesses **every** pending and denied comment from the author, consulting no policy — so a follow overturns denies no rule asked it to. Not fixed: bash has no policy evaluator, and building one is a feature | ✅ blesses only what the site's policies bless, through `following.FollowWithBlessing`, the web app's own path |
 | `unfollow` denial | denies **every** blessed comment from the author, consulting no policy. Not fixed, for the same reason | ✅ denies only what the site's policies no longer bless once the author is unfollowed, through `following.UnfollowWithDenial`, the web app's own path; a site whose rules still accept the author's comments (a `review … from all` rule, say) denies none |
-| `publish`, `republish`, `tag`, `follow`, `unfollow` | each writes on its own | ✅ `publish`, `republish` and `tag` run the same operation the site's API serves, in process, with no server: the same signed files and the same render (incremental on the v4 shape, the whole site on v5, none on v3), so a `tag` change now re-renders the site's tag pages. `follow` and `unfollow` run the same function the API's follow does. ⭐ Neither CLI runs a post-publish hook |
+| `publish`, `republish`, `tag`, `follow`, `unfollow` | each writes on its own | ✅ `publish`, `republish` and `tag` run the same operation the site's API serves, in process, with no server: the same signed files and the same render (incremental on the stream shape, the whole site on v5, none on the blog shape), so a `tag` change now re-renders the site's tag pages. `follow` and `unfollow` run the same function the API's follow does. ⭐ Neither CLI runs a post-publish hook |
 
 ### `init` — the Rosie question
 
@@ -221,6 +222,25 @@ none gets none. bash comments without terms republish as before.
 in the source's frontmatter, from a file or from stdin, is answered with `UNSUPPORTED_CONTENT`
 pointing at the Go CLI, and the source is left where it was. Publishing it would drop the author's
 per-work terms without a word. bash is not taught to carry the block.
+
+### `post --path` and `republish --path` — a post's chosen address: parity kept
+
+⭐ **Both CLIs write a post at its author's address the same way**: `polis post <file> --path /writing/my-post`
+writes the source at `content/pub.polis.core/post/writing/my-post.md` with a signed `path:` frontmatter line, and
+`polis republish <post> --path /x` moves it (a new signed version; the old source removed; its version history moved
+with it, the moving version recording `MOVED_FROM=<old source>`; `--path default` returns it to its date folder).
+Both apply the same rules (at least two parts, lowercase letters, digits, dots, dashes, underscores, not one of the
+site's own addresses, not an 8-digit first part, no file or script extension) and refuse a path another post holds
+or held. Both rebuild the index's `previous` (earlier source paths) from the `MOVED_FROM` lines, so an index rebuilt
+from disk keeps them. ⚠️ **A plain `republish` keeps the post's `path:` line in both**: bash used to rebuild the
+frontmatter from the fields it knew, which would have dropped it.
+
+Both CLIs also sign a comment only against the **signed source**: a page address it is given (`/posts/<date>/<slug>.html`,
+the legacy `.md` form, `/comments/…`, or a post's own address) becomes the source under `content/pub.polis.core/`,
+and an address naming no post or comment is refused.
+
+Small differences: the Go CLI also accepts a post's address (`/writing/my-post`) as the post to republish, and when
+returning a post to its date folder picks a fresh name if the old one is taken, where bash refuses.
 
 ### Signed files a newer polis wrote — refused, never re-signed
 

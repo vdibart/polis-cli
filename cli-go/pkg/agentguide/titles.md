@@ -15,3 +15,34 @@ network's lists, in links, in search. Help the owner pick one; never choose it f
    the page. Say what the post is about instead.
 6. **Change the title only.** Never edit the body while suggesting a title, unless the owner asks.
 7. **The owner decides.** Publish only when they say the post is ready, with the title they chose.
+
+## The post's address
+
+A post can also have an address its author chose, like `/writing/my-post`, instead of the default
+(`/posts/<date>/<slug>.html`). It is signed into the post, so treat it like the title: suggest, never
+choose.
+
+- **Look at how the site is organised first.** The owner's posts each show their address (`page_path`
+  in the post list; empty means the default). If they all use the default, leave the address alone
+  unless the owner brings it up.
+- **If the site uses its own addresses, offer one** that follows the same pattern (the same first
+  part, the same style of name), in the same breath as the title. A short, plain name from the title
+  is usually right.
+- **Changing an existing post's address is a republish.** The old address keeps working (it redirects)
+  and comments stay with the post, but the change is a new signed version. Do it only when the owner
+  asks.
+
+## A button in the post
+
+When the owner wants a link to stand out as something to do (a tip jar, a sign-up, a shop), mark it as an
+action: `<a class="action" href="https://…">Tip me</a>`. Their site draws it as a button in its own
+colours.
+
+- **Never write `style`.** polis removes it from every post, so it would only leave a plain link. If the
+  owner pastes a button-maker's code, keep its address and words, drop `style` and the other attributes,
+  and add `class="action"`.
+- **`action` is the only class polis draws.** Don't invent others.
+- **Use it sparingly**: one or two in a post. A post that is mostly buttons reads as an advert.
+- **The colours are the site's**, set with `site_set_tokens` (`action`, `action-ink`; read
+  `theme_tokens` first). Change them only when the owner asks, and never to suit one post.
+

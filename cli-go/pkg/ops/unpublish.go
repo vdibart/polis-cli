@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vdibart/polis-cli/cli-go/pkg/postpath"
+	"github.com/vdibart/polis-cli/cli-go/pkg/version"
 	"io/fs"
 	pathpkg "path"
 	"strings"
@@ -119,9 +121,8 @@ func Unpublish(site storage.Site, contentPath, baseURL, discoveryURL string, pri
 	}
 
 	// The published file and what was made from it.
-	dateDir := pathpkg.Base(pathpkg.Dir(contentPath))
 	if isPost {
-		_ = st.Delete(ctx, postSourcePrefix+dateDir+"/.versions/"+base, storage.IgnoreMissing())
+		_ = st.Delete(ctx, version.VersionsKey(contentPath, ".versions"), storage.IgnoreMissing())
 	}
 	if derr := st.Delete(ctx, contentPath); derr != nil {
 		return nil, fmt.Errorf("delete the published file: %w", derr)
@@ -129,7 +130,10 @@ func Unpublish(site storage.Site, contentPath, baseURL, discoveryURL string, pri
 	html := strings.TrimSuffix(contentPath, ".md") + ".html"
 	_ = st.Delete(ctx, html, storage.IgnoreMissing())
 	if isPost {
-		_ = st.Delete(ctx, "posts/"+dateDir+"/"+strings.TrimSuffix(base, ".md")+".html", storage.IgnoreMissing())
+		// Its page, wherever it is: the post mount, or its author's path.
+		if page := postpath.PageFileFor(contentPath); page != "" {
+			_ = st.Delete(ctx, page, storage.IgnoreMissing())
+		}
 	}
 	if ierr := metadata.RemoveIndexEntry(site, contentPath); ierr != nil {
 		return nil, fmt.Errorf("remove the index entry: %w", ierr)

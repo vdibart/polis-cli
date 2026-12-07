@@ -61,13 +61,13 @@ type v5SourceRecord struct {
 // counts. The same answer as loadBlessedCommentsForPost's length, per post.
 func (r *PageRenderer) v5BlessedCounts(posts []v5Post) map[string]int {
 	out := make(map[string]int, len(posts))
-	bc, err := metadata.LoadBlessedComments(r.config.Site)
+	bc, err := r.blessingList()
 	if err != nil || bc == nil {
 		return out
 	}
 	for _, p := range posts {
 		for _, pc := range bc.Comments {
-			if metadata.MatchesPostPath(pc.Post, p.source) {
+			if metadata.MatchesAnyPostPath(pc.Post, p.source, p.previous) {
 				out[p.source] = len(pc.Blessed)
 				break
 			}
@@ -108,12 +108,18 @@ func v5PageInputs(keys []string, i int) string {
 
 // v5SiteKey is everything every page carries that no single post decides. A
 // change to any of it is a full render.
+//
+// ⚠️ It carries the installed payload's digest, not only V5ShapeVersion: a
+// deploy that changed the shape's files without the version would otherwise
+// leave a later publish drawing a few pages from the new templates beside
+// every other page drawn from the old.
 func (r *PageRenderer) v5SiteKey() string {
 	terms, _ := site.SiteTerms(r.config.Site)
 	h := sha256.Sum256([]byte(strings.Join([]string{
 		bundle.V5ShapeVersion, WidgetVersion, r.themeName, r.config.BaseURL,
 		r.getSiteTitle(), r.getAuthorDomain(), r.getAuthorName(),
 		theme.V5FontsHref(r.v5theme), r.v5Mark(), license.ContentUsage(terms),
+		PayloadDigest(r.config.Site),
 	}, "\x00")))
 	return hex.EncodeToString(h[:])
 }
@@ -189,6 +195,7 @@ func (r *PageRenderer) v5Record(posts []v5Post, comments []v5Comment, blessed ma
 // (published, republished or unpublished). It reports whether it could do so
 // incrementally; when it could not, it rendered the whole site.
 func (r *PageRenderer) RenderV5Change(postSource string) (*RenderStats, bool, error) {
+	defer r.beginRender()()
 	postSource = strings.TrimPrefix(postSource, "/")
 	m := r.loadV5Manifest()
 	r.v5theme, _, _ = theme.LoadV5SiteTheme(r.config.Site, r.themeName)
@@ -267,7 +274,12 @@ func (r *PageRenderer) RenderV5Change(postSource string) (*RenderStats, bool, er
 	}
 	counts := v5CountsOf(posts, comments, blessed)
 	stats := &RenderStats{}
+	elsewhere := r.postPagesElsewhere()
 	for i := range draw {
+		if elsewhere {
+			r.removeV5PostPage(posts[i].page)
+			continue
+		}
 		card, head, err := r.v5PostCard(posts[i], true)
 		if err != nil {
 			return nil, true, err

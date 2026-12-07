@@ -56,6 +56,12 @@ test('one post\'s addresses compare equal whatever their form', () => {
     assert.strictEqual(w.postKey('/posts/20261110/hello.html'), k);
     assert.strictEqual(w.postKey('posts/20261110/hello.html'.replace(/^/, '/')), k);
     assert.strictEqual(w.postKey('https://me.example/content/pub.polis.core/post/20261110/hello.md'), k);
+    // A post at its author's own address: its source and its page.
+    const c = w.postKey('https://me.example/writing/boogie-woogier');
+    assert.strictEqual(w.postKey('content/pub.polis.core/post/writing/boogie-woogier.md'.replace(/^/, '/')), c);
+    assert.strictEqual(w.postKey('https://me.example/content/pub.polis.core/post/writing/boogie-woogier.md'), c);
+    assert.strictEqual(w.postKey('https://me.example/writing/boogie-woogier.html'), c);
+    assert.notStrictEqual(c, k);
 });
 
 test('editing a comment republishes it as a comment, and replying to yourself says so (3.3)', () => {

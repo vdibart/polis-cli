@@ -4,7 +4,9 @@
 
 Multi-tenant hosting platform for polis.pub. Runs as a single Go binary (`polis-hosted`) that serves the root domain landing page, handles passwordless authentication via magic links, provisions tenant sites on signup, and routes subdomain requests to per-tenant server instances.
 
-This page describes how the hosted service is built, by design. Its source is not in the public repository, so its configuration, build, deployment and database administration are not documented here.
+This page describes how the hosted service is built, by design.
+
+> **Scope note.** polis.pub's hosted service is not in the public repository, so the files this page names under `webapp/cmd/hosted/` and `webapp/internal/hosted/` cannot be opened here, and its configuration, build, deployment and database administration are not documented here.
 
 ## Architecture
 
@@ -99,6 +101,19 @@ Tenants set terms afterwards in the owner app, under **enhance → Terms of use*
 4. On provisioning, `addFollowing` appends the author to the new site's `following.json`.
 5. If the visitor already has an account, the form auto-switches to login with the follow intent preserved.
 
+A stranger who clicks **Follow** on a polis site (the comment widget, or polis.pub/gather) arrives at
+`https://polis.pub/?follow=<site>&return=<page>` and goes straight to picking a handle. The sign-in step says
+*Your new site will follow `<site>`*, with a way to drop it, and the signup carries the site and the page. When
+the site is made it follows `<site>`, signed with the new owner's key, like any follow they can see and undo in
+their app; and they go back to `<page>` if it passes the widget's return rule (a `*.polis.pub` page, or a
+display website the followed site authorised), else to their own app.
+
+⛔ **A follow at signup or sign-in is taken only from polis.pub's own page**: a JSON `POST` whose `Origin` is
+polis.pub exactly. A request from anywhere else (another site's page, a form, no `Origin`) still signs up or
+signs in, and follows nothing it named; the `account.signup` event records it as `follow_refused`. So a link or
+a page that only sends someone to `?follow=` cannot make a follow: the person must sign up on polis.pub, under
+the line that names the site. See the security model, 7.28.
+
 ### Tenant Request Routing
 
 When a request arrives at `{handle}.polis.pub`:
@@ -166,7 +181,7 @@ Self-hosted polis sites do not implement `/v1/wake` (the standalone webapp regis
 
 ## Background Actors
 
-The hosted service runs **6** background goroutines — Patrol (hourly integrity), Medic (hourly auto-remediation), Judge (hourly trust verification), Clerk (daily state parity, which invokes Chaplain at the end of each sweep), Reaper (daily account lifecycle), and Medic's daily content-cache upkeep (its own ticker, started with Medic). ⚠️ **All six start unconditionally in `webapp/cmd/hosted/main.go`; there is no switch to disable one.** Switches change what some of them *do*: `POLIS_JUDGE_PUBLISH` (whether Judge publishes signed findings) and the `POLIS_JUDGE_*` schedule.
+The hosted service runs its actors as **7** background goroutines (beside housekeeping loops of its own, such as webhook delivery) — Patrol (hourly integrity), Medic (hourly auto-remediation), Judge (hourly trust verification), Clerk (daily state parity, which invokes Chaplain at the end of each sweep), Reaper (daily account lifecycle), Jester (every 5 minutes, holding each site to the version its operator's rollout record names), and Medic's daily content-cache upkeep (its own ticker, started with Medic). ⚠️ **All seven start unconditionally in `webapp/cmd/hosted/main.go`; there is no switch to disable one.** Switches change what some of them *do*: `POLIS_JUDGE_PUBLISH` (whether Judge publishes signed findings) and the `POLIS_JUDGE_*` schedule.
 
 Before any of them starts, actor keys are projected from `POLIS_ACTOR_KEYS` / `POLIS_ACTOR_KEY_<HANDLE>` — ⛔ an absent or stale key **refuses to boot**. Two one-off passes then run at every boot, each idempotent and each **off unless switched on**: the operator's custody declarations (`POLIS_CUSTODY_DECLARE=on`) and default Rosie grants (`POLIS_ROSIE=on`). ⚠️ Rosie's decisions on comments are not a hosted goroutine: each tenant's own server makes them under that tenant's grant, and `POLIS_ROSIE` off pauses them.
 

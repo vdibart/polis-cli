@@ -33,6 +33,7 @@ All in [developer/reference.md](developer/reference.md): reads are mostly public
 | [developer/mcp.md](developer/mcp.md) | Developers | MCP and agent access: tools generated from the description, the three servers, the grant on every call |
 | [developer/dispatch-engine.md](developer/dispatch-engine.md) | Developers | Engine architecture, handler types, adding operations |
 | [developer/site-api.md](developer/site-api.md) | Developers | What is outside `/v1`, and why; where the old `/api/` site operations moved |
+| [developer/validate.md](developer/validate.md) | Developers | validate.polis.pub's API: check a site or one item from anywhere, as JSON, with each result explained |
 
 ## See Also
 

@@ -7,7 +7,7 @@
     post author's site, linked from the line above the words.
 -->
 <article class="item cmt{{open}}" data-path="{{path}}"{{role}}{{blessed}}{{agent}}>
-  <div class="stick" aria-hidden="true"><div class="srow"><div class="sin">{{mark}}<span class="sdate">{{date}}</span><span class="sttl"><small>replied to</small><span>“{{reply_title}}”</span> <small>on {{reply_site}}</small></span></div></div></div>
+  <div class="stick" aria-hidden="true"><div class="srow"><div class="sin">{{mark}}<span class="sdate">{{date}}</span><span class="sttl"><small>replied to</small><span>“{{reply_title}}”</span> <small>on {{reply_site}}</small></span><span class="stools"><button class="copy" type="button" data-path="{{path}}" tabindex="-1" aria-label="Copy the link" title="Copy the link"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button></span></div></div></div>
   <div class="hd">{{mark}}<a class="hdt perma" href="{{path}}"><time datetime="{{iso}}">{{date}}</time></a></div>
   <{{on_tag}} class="on">replied to <a class="pq" href="{{reply_url}}" rel="noopener">“{{reply_title}}”</a> <span class="site">on <a href="https://{{reply_site}}" rel="noopener">{{reply_site}}</a></span></{{on_tag}}>
   <div class="ex">{{body}}</div>

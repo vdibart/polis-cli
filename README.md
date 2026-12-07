@@ -90,7 +90,8 @@ Switch Rosie on? Type yes or no (press enter to leave her off): no
 [i] DID: did:web:yourdomain.com
 [✓] Licence: pub.polis.license.reserved/1
 [i] Rosie: off. Comments will wait for you to approve them yourself.
-    Switch her on whenever you like in the web app (`polis-full serve` or `polis-server`): Settings → Rosie.
+    Switch her on whenever you like, with the web app running (`polis-full serve` or `polis-server`),
+    through the site's API: POST /v1/agents/rosie {"on": true} (owner only).
 
 $ polis post essay.md
 [✓] Moved original file into posts/

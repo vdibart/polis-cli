@@ -12,6 +12,7 @@ import (
 	"github.com/vdibart/polis-cli/cli-go/pkg/attestation"
 	"github.com/vdibart/polis-cli/cli-go/pkg/bundle"
 	"github.com/vdibart/polis-cli/cli-go/pkg/following"
+	"github.com/vdibart/polis-cli/cli-go/pkg/index"
 	"github.com/vdibart/polis-cli/cli-go/pkg/metadata"
 	"github.com/vdibart/polis-cli/cli-go/pkg/signing"
 	"github.com/vdibart/polis-cli/cli-go/pkg/site"
@@ -46,7 +47,21 @@ const onlyOnTheWire = "what the edge actually serves — the public robots.txt a
 // reported as not-applicable with a reason, so validating a clone can never
 // look identical to validating your own site.
 func RunLocal(siteDir string) *Report {
-	return RunLocalWith(siteDir, NewDSKeyLookup(nil, ""))
+	return RunLocalOptions(siteDir, LocalOptions{DSKeys: NewDSKeyLookup(nil, ""), DSRecords: NewDSRecordLookup(nil, "")})
+}
+
+// LocalOptions are what a local run may reach outside the directory.
+type LocalOptions struct {
+	// DSKeys is the source of discovery-service keys witness signatures are
+	// checked against. nil leaves every witness unchecked, reported as such.
+	DSKeys DSKeyLookup
+	// DSRecords is where the published key history is compared with the
+	// record of the discovery service the site's witness set names. nil skips
+	// the comparison, and identity.key_history_witness says so.
+	DSRecords DSRecordLookup
+	// CLIThemesDir is the CLI themes directory the renderer falls back to (see
+	// RunLocalWithThemes); "" checks the site alone.
+	CLIThemesDir string
 }
 
 // RunLocalWith is RunLocal with the source of discovery-service keys that
@@ -62,9 +77,17 @@ func RunLocalWith(siteDir string, dsKeys DSKeyLookup) *Report {
 // falls back to for a theme the site does not hold (a legacy, unmigrated one).
 // polis validate passes the same directory polis render finds, so a theme that
 // renders from there is installed as far as the registry check is concerned.
-// An empty cliThemesDir checks the site alone.
+// An empty cliThemesDir checks the site alone. It asks no discovery service for
+// its record of the key history; RunLocalOptions does, given a DSRecords.
 func RunLocalWithThemes(siteDir string, dsKeys DSKeyLookup, cliThemesDir string) *Report {
-	r := &Report{Target: siteDir, Form: FormLocal, Scope: ScopeSite, dsKeys: dsKeys}
+	return RunLocalOptions(siteDir, LocalOptions{DSKeys: dsKeys, CLIThemesDir: cliThemesDir})
+}
+
+// RunLocalOptions validates a site directory with everything it may reach
+// outside it stated (LocalOptions).
+func RunLocalOptions(siteDir string, o LocalOptions) *Report {
+	cliThemesDir := o.CLIThemesDir
+	r := &Report{Target: siteDir, Form: FormLocal, Scope: ScopeSite, dsKeys: o.DSKeys, dsRecords: o.DSRecords}
 
 	info, err := storage.NewSite(siteDir).Stat(context.Background(), "")
 	if err != nil {
@@ -164,13 +187,14 @@ func checkIdentityLocal(r *Report, siteDir string, wk *site.WellKnown, wkErr err
 // key history without asking anyone: does the chain prove itself, and does its
 // head agree with everywhere else the site states its current key.
 //
-// ⛔ It also says, out loud, what it did NOT check. See dsParityNotRun.
+// It then compares the chain with the discovery service's record of it, and
+// when it cannot, it says so out loud (see recordGap).
 func checkKeyHistoryLocal(r *Report, siteDir string, wk *site.WellKnown) {
 	block, err := site.LoadKeyHistory(storage.At(siteDir))
 	if err != nil {
 		r.fail("identity.key_history", FamilyIdentity, "public_key_history is present and does not parse: "+err.Error(), 1)
 		r.na("identity.key_history_head", FamilyIdentity, "the key history could not be read, so its head could not be compared with anything")
-		r.na("identity.key_history_witness", FamilyIdentity, dsParityNotRun)
+		r.na("identity.key_history_witness", FamilyIdentity, keyHistoryWitnessNA("the key history could not be read"))
 		return
 	}
 	if block == nil {
@@ -178,13 +202,13 @@ func checkKeyHistoryLocal(r *Report, siteDir string, wk *site.WellKnown) {
 		if erased := ChainErasure(nil, didDoc); !erased.OK {
 			r.fail("identity.key_history", FamilyIdentity, erased.Message, 1)
 			r.na("identity.key_history_head", FamilyIdentity, "the key history was erased, so there is no head to compare")
-			r.na("identity.key_history_witness", FamilyIdentity, dsParityNotRun)
+			r.na("identity.key_history_witness", FamilyIdentity, keyHistoryWitnessNA("the key history was erased"))
 			return
 		}
 		reason := "no public_key_history in .well-known/polis — the site publishes only its current key, so a rotation would leave everything signed under the old one unverifiable from here"
 		r.na("identity.key_history", FamilyIdentity, reason)
 		r.na("identity.key_history_head", FamilyIdentity, reason)
-		r.na("identity.key_history_witness", FamilyIdentity, dsParityNotRun)
+		r.na("identity.key_history_witness", FamilyIdentity, keyHistoryWitnessNA("no public_key_history is published"))
 		return
 	}
 
@@ -204,9 +228,10 @@ func checkKeyHistoryLocal(r *Report, siteDir string, wk *site.WellKnown) {
 		pubKey = wk.PublicKey
 	}
 	r.fromStatus("identity.key_history_head", FamilyIdentity, ChainHead(block, pubKey, didDoc))
-	// SIGNET epic 32: rotation witnesses ride inside the chain, so this check is
-	// real for the first time — offline, given the DS's key.
-	reportRotationWitnesses(r, block, domain, r.dsKeys)
+	// The chain against the record of the discovery service the site's witness
+	// set names, and the rotation witnesses the chain carries (SIGNET epic 32).
+	set, setNote := localWitnesses(siteDir)
+	reportKeyHistoryWitness(r, block, domain, set, setNote, r.dsKeys, r.dsRecords)
 }
 
 // localResolvingChain is the key history a local run may resolve retired keys
@@ -403,13 +428,22 @@ func registrySelections(siteDir, cliThemesDir string, raw map[string]interface{}
 
 // ---------- index consistency ----------
 
+// checkIndexLocal checks the index the core bundle's pointer names, resolved
+// exactly as Patrol resolves it (index.IndexKey). On a site whose bundle has
+// moved, the default path holds nothing, and checking it reported a broken
+// index as "the site has published nothing". A moved bundle is not a finding.
 func checkIndexLocal(r *Report, siteDir string) {
-	indexPath := filepath.Join(siteDir, "content", "pub.polis.core", "index.jsonl")
+	key := index.IndexKey(storage.At(siteDir))
+	indexPath := filepath.Join(siteDir, filepath.FromSlash(key))
 	if !exists(siteDir, indexPath) {
-		r.na("index.consistency", FamilyIndex, "no index.jsonl — the site has published nothing")
+		r.na("index.consistency", FamilyIndex, "no "+key+" — the site has published nothing")
 		return
 	}
-	r.fromStatus("index.consistency", FamilyIndex, IndexConsistency(siteDir))
+	st := IndexConsistencyAt(siteDir, key)
+	if defaultKey := metadata.BundleContentDir + "/" + metadata.PublicIndexFilename; key != defaultKey {
+		st.Message = key + " (the core bundle's declared path): " + st.Message
+	}
+	r.fromStatus("index.consistency", FamilyIndex, st)
 }
 
 // ---------- policy parseability ----------

@@ -168,6 +168,15 @@ A collapsed post shows **three full lines, and the fourth fades** (`max-height: 
 `calc(100% - 1.75em)`). A piece that fits **does not fade at all** (`.fits`, set by measuring). A
 click on the card opens the whole piece; another folds it.
 
+### An action link
+
+A link a writer marks `class="action"` (the one content class; v5 spec 6.4) is drawn **inside the body
+only** as a pill: 9px 18px padding, the UI font at 600 and 15px, no underline, corners of 20px scaled by
+`corner-radius`, a 3px ring in its own fill at 28% on hover. Its fill is `--action` and its text
+`--action-ink` (by default the filled button's colours, `--site-text` under `--ink`). ⛔ **Never draw
+another class, and never a colour of a writer's:** `style` never reaches a body, and any class but
+`action` is drawn as nothing. The owner app draws the same pill in its own teal.
+
 ### Comments, set apart
 
 A comment someone wrote, shown as the subject of a card (yours on write and the site; another

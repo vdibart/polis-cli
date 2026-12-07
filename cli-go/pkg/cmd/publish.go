@@ -12,6 +12,7 @@ import (
 	"github.com/vdibart/polis-cli/cli-go/pkg/comment"
 	"github.com/vdibart/polis-cli/cli-go/pkg/license"
 	"github.com/vdibart/polis-cli/cli-go/pkg/ops"
+	"github.com/vdibart/polis-cli/cli-go/pkg/postpath"
 	"github.com/vdibart/polis-cli/cli-go/pkg/publish"
 	"github.com/vdibart/polis-cli/cli-go/pkg/render"
 	"github.com/vdibart/polis-cli/cli-go/pkg/storage"
@@ -21,11 +22,12 @@ func handlePublish(args []string) {
 	fs := flag.NewFlagSet("publish", flag.ExitOnError)
 	filename := fs.String("filename", "", "Custom filename for the post (without .md)")
 	licenseFlag := fs.String("license", "", "Licence for this post: reserved, open, or none (default: the site's terms)")
-	_ = fs.Parse(args) // ExitOnError: a bad flag exits, so Parse never returns an error
+	pathFlag := fs.String("path", "", "The post's address on the site, e.g. /writing/my-post (default: /posts/<date>/<slug>.html)")
+	_ = fs.Parse(flagsFirst(fs, args)) // ExitOnError: a bad flag exits, so Parse never returns an error
 
 	remaining := fs.Args()
 	if len(remaining) < 1 {
-		exitError("Usage: polis post <file.md> [--filename <name>]")
+		exitError("Usage: polis post <file.md> [--filename <name>] [--path /writing/my-post]")
 	}
 
 	inputFile := remaining[0]
@@ -59,7 +61,11 @@ func handlePublish(args []string) {
 
 	// ⭐ Publish through the action layer: the operation /v1 serves, in
 	// process, with its render (incremental on v4, full on v5, none on v3).
-	result := dispatchPost(dir, privKey, "create", map[string]any{"markdown": markdown, "filename": *filename})
+	payload := map[string]any{"markdown": markdown, "filename": *filename}
+	if *pathFlag != "" {
+		payload["page_path"] = *pathFlag
+	}
+	result := dispatchPost(dir, privKey, "create", payload)
 
 	// Remove original file if not already in posts/ (matches bash CLI behavior)
 	inputAbs, err1 := filepath.Abs(inputFile)
@@ -72,35 +78,50 @@ func handlePublish(args []string) {
 				fmt.Fprintf(os.Stderr, "[!] Could not remove original file: %v\n", err)
 			}
 		} else if !jsonOutput {
-			fmt.Println("[✓] Moved original file into posts/")
+			fmt.Println("[✓] Moved original file into the site")
 		}
 	}
 
 	if jsonOutput {
-		outputJSON(map[string]interface{}{
-			"success":   result.Success,
-			"path":      result.Path,
-			"title":     result.Title,
-			"version":   result.Version,
-			"signature": result.Signature,
-		})
+		outputJSON(postResultJSON(result))
 	} else {
 		fmt.Printf("Published: %s\n", result.Path)
+		if result.PagePath != "" {
+			fmt.Printf("Address: %s\n", result.PagePath)
+		}
 		fmt.Printf("Title: %s\n", result.Title)
 		fmt.Printf("Version: %s\n", result.Version)
 	}
 }
 
+// postResultJSON is what post and republish print with --json.
+func postResultJSON(r postResult) map[string]interface{} {
+	out := map[string]interface{}{
+		"success":   r.Success,
+		"path":      r.Path,
+		"page_path": r.PagePath,
+		"title":     r.Title,
+		"version":   r.Version,
+		"signature": r.Signature,
+	}
+	if r.PreviousPath != "" {
+		out["previous_path"] = r.PreviousPath
+	}
+	return out
+}
+
 func handleRepublish(args []string) {
 	fs := flag.NewFlagSet("republish", flag.ExitOnError)
-	_ = fs.Parse(args) // ExitOnError: a bad flag exits, so Parse never returns an error
+	pathFlag := fs.String("path", "", "Give the post a new address, e.g. /writing/my-post (\"default\" returns it to /posts/<date>/<slug>.html)")
+	_ = fs.Parse(flagsFirst(fs, args)) // ExitOnError: a bad flag exits, so Parse never returns an error
 
 	remaining := fs.Args()
 	if len(remaining) < 1 {
-		exitError("Usage: polis republish <path> [new-content.md]\n" +
-			"  <path> may be the mount form (posts/YYYYMMDD/post.md) or the\n" +
+		exitError("Usage: polis republish <path> [new-content.md] [--path /writing/my-post]\n" +
+			"  <path> may be the mount form (posts/YYYYMMDD/post.md), the\n" +
 			"  content path that `polis post` prints\n" +
-			"  (content/pub.polis.core/post/YYYYMMDD/post.md).")
+			"  (content/pub.polis.core/post/YYYYMMDD/post.md), or the post's address (/writing/my-post).\n" +
+			"  --path gives it a new address: a new signed version, its old address leading to the new one.")
 	}
 
 	postPath := remaining[0]
@@ -126,6 +147,12 @@ func handleRepublish(args []string) {
 	// at the old hash. Normalising here is what keeps those four in agreement.
 	b := loadOrDefaultBundle(dir)
 	postPath = b.MountToSourcePath(postPath)
+	// A post's own address (/writing/my-post) names its source too.
+	if present, _ := storage.NewPOSIX(dir).Exists(context.Background(), filepath.ToSlash(postPath)); !present {
+		if key, ok := postpath.SourceKeyOf(postPath); ok {
+			postPath = key
+		}
+	}
 
 	// Comment republish: branch on the type the BUNDLE says this path belongs
 	// to, never on a path prefix. `dir` and `mount` are user-configurable, so
@@ -176,18 +203,25 @@ func handleRepublish(args []string) {
 	// serves, in process. It reads the new version's own `license:` line (a
 	// post re-signed as it stands has only the stamped block, so it takes the
 	// site's current terms) and renders as publish does.
-	result := dispatchPost(dir, privKey, "update", map[string]any{"path": filepath.ToSlash(postPath), "markdown": markdown})
+	payload := map[string]any{"path": filepath.ToSlash(postPath), "markdown": markdown}
+	// "default" returns the post to its date folder (an empty page_path).
+	if *pathFlag == "default" {
+		payload["page_path"] = ""
+	} else if *pathFlag != "" {
+		payload["page_path"] = *pathFlag
+	}
+	result := dispatchPost(dir, privKey, "update", payload)
 
 	if jsonOutput {
-		outputJSON(map[string]interface{}{
-			"success":   result.Success,
-			"path":      result.Path,
-			"title":     result.Title,
-			"version":   result.Version,
-			"signature": result.Signature,
-		})
+		outputJSON(postResultJSON(result))
 	} else {
 		fmt.Printf("Republished: %s\n", result.Path)
+		if result.PreviousPath != "" {
+			fmt.Printf("Moved from: %s (its old address now leads here)\n", result.PreviousPath)
+		}
+		if result.PagePath != "" {
+			fmt.Printf("Address: %s\n", result.PagePath)
+		}
 		fmt.Printf("Title: %s\n", result.Title)
 		fmt.Printf("Version: %s\n", result.Version)
 	}
@@ -283,6 +317,7 @@ func handleRepublishComment(dir, rawPath string, remaining []string) {
 type postResult struct {
 	Success                              bool
 	Path, Title, Version, Signature, URL string
+	PagePath, PreviousPath               string
 }
 
 // dispatchPost runs a post operation through the CLI's action layer and
@@ -299,7 +334,8 @@ func dispatchPost(dir string, privKey []byte, action string, payload map[string]
 		exitError("Failed to %s: %v", verb, err)
 	}
 	str := func(k string) string { v, _ := res.Data[k].(string); return v }
-	return postResult{Success: true, Path: str("path"), Title: str("title"), Version: str("version"), Signature: str("signature"), URL: str("url")}
+	return postResult{Success: true, Path: str("path"), Title: str("title"), Version: str("version"), Signature: str("signature"), URL: str("url"),
+		PagePath: str("page_path"), PreviousPath: str("previous_path")}
 }
 
 // withLicenseLine sets the markdown's top-level `license:` line to profile,
@@ -382,4 +418,39 @@ func newCascadeRenderer(dir string) (*render.PageRenderer, error) {
 		CommentsSourceDir: commentsSource,
 		CommentsMountDir:  commentsMountDir,
 	})
+}
+
+// flagsFirst moves the flag set's own flags (with their values) ahead of the
+// positional arguments, so `polis post file.md --path /x` reads its flag the
+// way `polis post --path /x file.md` does: Go's flag parsing otherwise stops
+// at the first positional argument and leaves the rest unread.
+func flagsFirst(fs *flag.FlagSet, args []string) []string {
+	var flags, rest []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			rest = append(rest, args[i:]...)
+			break
+		}
+		name := strings.TrimLeft(a, "-")
+		if !strings.HasPrefix(a, "-") || name == "" {
+			rest = append(rest, a)
+			continue
+		}
+		name, _, hasValue := strings.Cut(name, "=")
+		f := fs.Lookup(name)
+		if f == nil {
+			rest = append(rest, a)
+			continue
+		}
+		flags = append(flags, a)
+		if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
+			continue
+		}
+		if !hasValue && i+1 < len(args) {
+			flags = append(flags, args[i+1])
+			i++
+		}
+	}
+	return append(flags, rest...)
 }

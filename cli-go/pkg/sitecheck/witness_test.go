@@ -489,6 +489,7 @@ func TestValidateRemoteReadsThePublishedWitnessSet(t *testing.T) {
 
 	rr := NewRemote()
 	rr.DSKeys = pinned(ds, "ds-2026")
+	rr.DSRecords = nil // the record comparison has its own tests; this one reaches no network
 	if c := checkByID(t, rr.RunSite(ts.URL), "content.witnesses"); c.Outcome != OutcomePassed || !strings.Contains(c.Detail, "1 witnessed") {
 		t.Fatalf("remote site: %+v", c)
 	}
@@ -501,6 +502,7 @@ func TestValidateRemoteReadsThePublishedWitnessSet(t *testing.T) {
 	delete(srv.files, site.DefaultWitnessesPointer)
 	rr2 := NewRemote()
 	rr2.DSKeys = pinned(ds, "ds-2026")
+	rr2.DSRecords = nil
 	rep := rr2.RunSite(ts.URL)
 	if c := checkByID(t, rep, "content.witnesses"); c.Outcome != OutcomeNotApplicable || !strings.Contains(c.Reason, "does not serve") {
 		t.Fatalf("a pointer that leads nowhere is not-applicable: %+v", c)

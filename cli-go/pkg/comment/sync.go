@@ -30,7 +30,9 @@ type SyncResult struct {
 // Pending/denied comments are in .polis/bundles/pub.polis.core/comments/, blessed go to content/pub.polis.core/comment/YYYYMMDD/.
 // baseURL is this site's base URL (e.g. "https://follower1.polis.pub"), used to
 // reconstruct comment URLs from frontmatter when the flat comment_url field is absent.
-func SyncPendingComments(site storage.Site, baseURL string, discoveryClient *discovery.Client, hookConfig *hooks.HookConfig) (*SyncResult, error) {
+// privateKey is the site's identity key, which signs the blessing list a move
+// to blessed writes (see MoveComment).
+func SyncPendingComments(site storage.Site, baseURL string, discoveryClient *discovery.Client, hookConfig *hooks.HookConfig, privateKey []byte) (*SyncResult, error) {
 	result := &SyncResult{
 		Blessed:      []string{},
 		Denied:       []string{},
@@ -108,7 +110,7 @@ func SyncPendingComments(site storage.Site, baseURL string, discoveryClient *dis
 		switch status {
 		case "granted":
 			// Move to blessed directory (public comments/YYYY/MM/)
-			if err := MoveComment(site, commentID, StatusPending, StatusBlessed); err != nil {
+			if err := MoveComment(site, commentID, StatusPending, StatusBlessed, privateKey); err != nil {
 				result.Errors = append(result.Errors, "failed to move "+commentID+" to blessed: "+err.Error())
 				continue
 			}
@@ -142,7 +144,7 @@ func SyncPendingComments(site storage.Site, baseURL string, discoveryClient *dis
 
 		case "denied":
 			// Move to denied directory
-			if err := MoveComment(site, commentID, StatusPending, StatusDenied); err != nil {
+			if err := MoveComment(site, commentID, StatusPending, StatusDenied, privateKey); err != nil {
 				result.Errors = append(result.Errors, "failed to move "+commentID+" to denied: "+err.Error())
 				continue
 			}
@@ -163,7 +165,7 @@ func SyncPendingComments(site storage.Site, baseURL string, discoveryClient *dis
 // pending comment files without making per-comment HTTP calls. This is the
 // primary event-driven path used by the unified sync loop; SyncPendingComments
 // remains as a catch-up fallback for startup.
-func SyncFromEvents(site storage.Site, baseURL string, events []discovery.StreamEvent, hookConfig *hooks.HookConfig) (*SyncResult, error) {
+func SyncFromEvents(site storage.Site, baseURL string, events []discovery.StreamEvent, hookConfig *hooks.HookConfig, privateKey []byte) (*SyncResult, error) {
 	result := &SyncResult{
 		Blessed:      []string{},
 		Denied:       []string{},
@@ -248,7 +250,7 @@ func SyncFromEvents(site storage.Site, baseURL string, events []discovery.Stream
 
 		switch status {
 		case "granted":
-			if err := MoveComment(site, commentID, StatusPending, StatusBlessed); err != nil {
+			if err := MoveComment(site, commentID, StatusPending, StatusBlessed, privateKey); err != nil {
 				result.Errors = append(result.Errors, "failed to move "+commentID+" to blessed: "+err.Error())
 				continue
 			}
@@ -279,7 +281,7 @@ func SyncFromEvents(site storage.Site, baseURL string, events []discovery.Stream
 			}
 
 		case "denied":
-			if err := MoveComment(site, commentID, StatusPending, StatusDenied); err != nil {
+			if err := MoveComment(site, commentID, StatusPending, StatusDenied, privateKey); err != nil {
 				result.Errors = append(result.Errors, "failed to move "+commentID+" to denied: "+err.Error())
 				continue
 			}

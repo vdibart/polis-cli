@@ -7,8 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/vdibart/polis-cli/cli-go/pkg/discovery"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/vdibart/polis-cli/cli-go/pkg/license"
 	"github.com/vdibart/polis-cli/cli-go/pkg/metadata"
+	"github.com/vdibart/polis-cli/cli-go/pkg/postpath"
 	"github.com/vdibart/polis-cli/cli-go/pkg/signing"
 	"github.com/vdibart/polis-cli/cli-go/pkg/version"
 
@@ -51,6 +54,33 @@ type PublishResult struct {
 	Version   string `json:"version"`
 	Signature string `json:"signature"`
 	URL       string `json:"url,omitempty"`
+	// PostPath is the post's custom path ("" for the system default).
+	PostPath string `json:"page_path,omitempty"`
+	// PreviousPath is the source the post moved from, when a republish changed
+	// its path ("" otherwise).
+	PreviousPath string `json:"previous_path,omitempty"`
+}
+
+// ErrPathTaken is a path another post holds, or held.
+var ErrPathTaken = errors.New("another post has that path")
+
+// pathFree reports whether a post may take key: no file there, and no post
+// lists it among its earlier paths (an old address keeps pointing at its post).
+func pathFree(site storage.Site, key, except string) error {
+	if key == except {
+		return nil
+	}
+	if _, err := site.Store().Stat(context.Background(), key); err == nil {
+		return ErrPathTaken
+	} else if !errors.Is(err, storage.ErrNotFound) {
+		return err
+	}
+	if held, err := metadata.PathHeldBefore(site, key); err != nil {
+		return err
+	} else if held != "" && held != except {
+		return ErrPathTaken
+	}
+	return nil
 }
 
 // ManifestData contains the manifest.json structure
@@ -300,7 +330,7 @@ func UnquoteYAMLString(s string) string {
 // PublishPost publishes a markdown post and returns the result.
 // If dsCfg is non-nil, it overrides package-level discovery globals for
 // multi-tenant safety. Pass nil to use globals (single-tenant / CLI mode).
-func PublishPost(site storage.Site, markdown, filename string, privateKey []byte, dsCfg ...*DiscoveryConfig) (*PublishResult, error) {
+func PublishPost(site storage.Site, markdown, filename string, privateKey []byte, dsCfg ...*Config) (*PublishResult, error) {
 	return PublishPostAs(site, markdown, filename, privateKey, discovery.AgentMarker{}, dsCfg...)
 }
 
@@ -308,9 +338,21 @@ func PublishPost(site storage.Site, markdown, filename string, privateKey []byte
 // `agent:` and `grant:` lines go into the frontmatter INSIDE the signature.
 // The zero marker is the owner's own act and writes exactly what PublishPost
 // always has.
-func PublishPostAs(site storage.Site, markdown, filename string, privateKey []byte, marker discovery.AgentMarker, dsCfg ...*DiscoveryConfig) (*PublishResult, error) {
+func PublishPostAs(site storage.Site, markdown, filename string, privateKey []byte, marker discovery.AgentMarker, dsCfg ...*Config) (*PublishResult, error) {
+	return PublishPostAtAs(site, markdown, filename, "", privateKey, marker, dsCfg...)
+}
+
+// PublishPostAtAs is PublishPostAs for a post at a path its author chose
+// (postpath): the source is written at that path, and the path is a signed
+// frontmatter field. "" is the system default (a date folder), exactly as
+// PublishPostAs always wrote.
+func PublishPostAtAs(site storage.Site, markdown, filename, postPath string, privateKey []byte, marker discovery.AgentMarker, dsCfg ...*Config) (*PublishResult, error) {
+	postPath, err := postpath.Normalize(postPath)
+	if err != nil {
+		return nil, err
+	}
 	// Resolve generator from config (or fall back to package global)
-	var cfgForGen *DiscoveryConfig
+	var cfgForGen *Config
 	if len(dsCfg) > 0 {
 		cfgForGen = dsCfg[0]
 	}
@@ -334,9 +376,17 @@ func PublishPostAs(site storage.Site, markdown, filename string, privateKey []by
 	// Ensure .md extension is not duplicated
 	filename = strings.TrimSuffix(filename, ".md")
 
-	// Ensure unique filename (prevent collisions)
+	// Ensure unique filename (prevent collisions). A chosen path is the post's
+	// own: taken is refused, never suffixed.
 	dateDir := time.Now().UTC().Format("20060102")
 	filename = ensureUniqueFilename(site, dateDir, filename)
+	relativePath := postKey(dateDir, filename)
+	if postPath != "" {
+		relativePath = postpath.SourceKey(postPath)
+		if err := pathFree(site, relativePath, ""); err != nil {
+			return nil, fmt.Errorf("%s: %w", postPath, err)
+		}
+	}
 
 	// Canonicalize the raw markdown for consistent hashing
 	canonicalBody := CanonicalizeContent(markdown)
@@ -366,7 +416,8 @@ func PublishPostAs(site storage.Site, markdown, filename string, privateKey []by
 	if err != nil {
 		return nil, err
 	}
-	licenseYAML += markerYAML
+	// ⛔ So does the post's path: inside the signature, one string in both.
+	licenseYAML += markerYAML + postpath.Line(postPath)
 
 	// Build content to sign (frontmatter without signature + content)
 	unsignedFrontmatter := fmt.Sprintf(`---
@@ -406,15 +457,15 @@ version-history:
 	// Build final content
 	finalContent := finalFrontmatter + "\n\n" + canonicalBody
 
-	// The post's key, content/pub.polis.core/post/YYYYMMDD/<name>.md. It is
-	// also the index path and the result's Path: one key, written once.
-	relativePath := postKey(dateDir, filename)
+	// The post's key: content/pub.polis.core/post/YYYYMMDD/<name>.md, or its
+	// chosen path's. It is also the index path and the result's Path: one key,
+	// written once.
 	if err := site.Store().Put(context.Background(), relativePath, []byte(finalContent)); err != nil {
 		return nil, fmt.Errorf("failed to write post file: %w", err)
 	}
 
 	// Initialize version history side-car. Pass content WITHOUT frontmatter.
-	if err := version.InitializeHistory(site, version.VersionsKey(relativePath, ".versions"), relativePath, canonicalBody, hash, timestamp); err != nil {
+	if err := version.InitializeHistoryAt(site, version.VersionsKey(relativePath, ".versions"), relativePath, canonicalBody, hash, timestamp, postPath); err != nil {
 		// Log but don't fail - version history is nice to have
 		fmt.Printf("[warning] Failed to initialize version history: %v\n", err)
 	}
@@ -440,10 +491,11 @@ version-history:
 		Title:     title,
 		Version:   "sha256:" + hash,
 		Signature: signature,
+		PostPath:  postPath,
 	}
 
 	// Register with discovery service (non-fatal)
-	var cfg *DiscoveryConfig
+	var cfg *Config
 	if len(dsCfg) > 0 {
 		cfg = dsCfg[0]
 	}
@@ -611,15 +663,28 @@ func ExtractVersionHistory(content string) []string {
 }
 
 // RepublishPost updates an existing published post.
-func RepublishPost(site storage.Site, postPath, markdown string, privateKey []byte, dsCfg ...*DiscoveryConfig) (*PublishResult, error) {
+func RepublishPost(site storage.Site, postPath, markdown string, privateKey []byte, dsCfg ...*Config) (*PublishResult, error) {
 	return RepublishPostAs(site, postPath, markdown, privateKey, discovery.AgentMarker{}, dsCfg...)
 }
 
 // RepublishPostAs is RepublishPost for an act made by a user agent, marked as
 // PublishPostAs marks it.
-func RepublishPostAs(site storage.Site, postPath, markdown string, privateKey []byte, marker discovery.AgentMarker, dsCfg ...*DiscoveryConfig) (*PublishResult, error) {
+func RepublishPostAs(site storage.Site, postPath, markdown string, privateKey []byte, marker discovery.AgentMarker, dsCfg ...*Config) (*PublishResult, error) {
+	return RepublishPostAtAs(site, postPath, markdown, nil, privateKey, marker, dsCfg...)
+}
+
+// RepublishPostAtAs is RepublishPostAs that may change the post's path:
+// newPath nil keeps the path it has; a pointer to "" returns it to the system
+// default (its date folder); any other path moves it there.
+//
+// ⭐ A move is a republish like any other (a new signed version, carrying its
+// path), then the source and its version history move to the new key, the old
+// key is recorded on the index entry (it redirects there, and a comment made
+// against it belongs to this post), and the result names it (PreviousPath),
+// so the events this write causes can carry it.
+func RepublishPostAtAs(site storage.Site, postPath, markdown string, newPath *string, privateKey []byte, marker discovery.AgentMarker, dsCfg ...*Config) (*PublishResult, error) {
 	// Resolve generator from config (or fall back to package global)
-	var cfgForGen *DiscoveryConfig
+	var cfgForGen *Config
 	if len(dsCfg) > 0 {
 		cfgForGen = dsCfg[0]
 	}
@@ -636,6 +701,37 @@ func RepublishPostAs(site storage.Site, postPath, markdown string, privateKey []
 	originalPublished := existingFM["published"]
 	if originalPublished == "" {
 		originalPublished = time.Now().UTC().Format("2006-01-02T15:04:05Z")
+	}
+
+	// The path it has, and the one it will have.
+	curPath, _ := postpath.FromSource(postPath)
+	if fmPath := strings.TrimSpace(existingFM["path"]); fmPath != "" {
+		curPath = fmPath
+	}
+	targetPath := curPath
+	if newPath != nil {
+		if targetPath, err = postpath.Normalize(*newPath); err != nil {
+			return nil, err
+		}
+	}
+	targetKey := postPath
+	switch {
+	case targetPath == curPath:
+	case targetPath != "":
+		targetKey = postpath.SourceKey(targetPath)
+	default:
+		// Back to the system default: a date folder, by the day it was first published.
+		dateDir := strings.ReplaceAll(originalPublished, "-", "")
+		if len(dateDir) >= 8 {
+			dateDir = dateDir[:8]
+		}
+		name := strings.TrimSuffix(path.Base(postPath), ".md")
+		targetKey = postKey(dateDir, ensureUniqueFilename(site, dateDir, name))
+	}
+	if targetKey != postPath {
+		if err := pathFree(site, targetKey, postPath); err != nil {
+			return nil, fmt.Errorf("%s: %w", targetPath, err)
+		}
 	}
 
 	// Get the old hash (without sha256: prefix) for version history
@@ -686,7 +782,8 @@ func RepublishPostAs(site storage.Site, postPath, markdown string, privateKey []
 	if err != nil {
 		return nil, err
 	}
-	licenseYAML += markerYAML
+	// ⛔ The path rides in the same spliced block: signed, one string in both.
+	licenseYAML += markerYAML + postpath.Line(targetPath)
 
 	// Build content to sign (frontmatter without signature + content)
 	unsignedFrontmatter := fmt.Sprintf(`---
@@ -743,19 +840,41 @@ signature: %s
 	// Build final content
 	finalContent := finalFrontmatter + "\n\n" + canonicalBody
 
-	// Write updated post file
-	if err := site.Store().Put(context.Background(), postPath, []byte(finalContent)); err != nil {
+	// Write updated post file (at its new key, when it moved)
+	if err := site.Store().Put(context.Background(), targetKey, []byte(finalContent)); err != nil {
 		return nil, fmt.Errorf("failed to write post file: %w", err)
+	}
+	moved := targetKey != postPath
+	if moved {
+		// Its history moves with it; the old source goes (the old address
+		// redirects to the new one, from the index entry's earlier paths).
+		if err := version.MoveHistory(site, version.VersionsKey(postPath, ".versions"), version.VersionsKey(targetKey, ".versions"), targetKey); err != nil {
+			fmt.Printf("[warning] Failed to move version history: %v\n", err)
+		}
+		if err := site.Store().Delete(context.Background(), postPath, storage.IgnoreMissing()); err != nil {
+			return nil, fmt.Errorf("failed to remove the post's old source: %w", err)
+		}
+		// Its old page goes too: the render writes the new one, and the old
+		// address answers a redirect, never a stale copy.
+		if page := postpath.PageFileFor(postPath); page != "" {
+			if err := site.Store().Delete(context.Background(), page, storage.IgnoreMissing()); err != nil {
+				fmt.Printf("[warning] Failed to remove the post's old page: %v\n", err)
+			}
+		}
 	}
 
 	// Append to the version history side-car (pass content WITHOUT frontmatter
 	// for diff computation).
-	if err := version.AppendHistory(site, version.VersionsKey(postPath, ".versions"), postPath, oldHash, hash, updateTimestamp, oldContentWithoutFrontmatter, canonicalBody); err != nil {
+	movedFrom := ""
+	if moved {
+		movedFrom = postPath
+	}
+	if err := version.AppendHistoryAt(site, version.VersionsKey(targetKey, ".versions"), targetKey, oldHash, hash, updateTimestamp, oldContentWithoutFrontmatter, canonicalBody, targetPath, movedFrom); err != nil {
 		fmt.Printf("[warning] Failed to update version history: %v\n", err)
 	}
 
 	// Update index entry
-	if err := UpdateIndexEntry(site, postPath, title, "sha256:"+hash); err != nil {
+	if err := UpdateIndexEntryMoved(site, postPath, targetKey, title, "sha256:"+hash); err != nil {
 		fmt.Printf("[warning] Failed to update index: %v\n", err)
 	}
 
@@ -766,14 +885,18 @@ signature: %s
 
 	result := &PublishResult{
 		Success:   true,
-		Path:      postPath,
+		Path:      targetKey,
 		Title:     title,
 		Version:   "sha256:" + hash,
 		Signature: signature,
+		PostPath:  targetPath,
+	}
+	if moved {
+		result.PreviousPath = postPath
 	}
 
 	// Register with discovery service (non-fatal)
-	var cfg *DiscoveryConfig
+	var cfg *Config
 	if len(dsCfg) > 0 {
 		cfg = dsCfg[0]
 	}
@@ -799,13 +922,20 @@ signature: %s
 // overwrite keeps the file's existing 0644. The refactor differential caught
 // it; a web server running as another user would have stopped serving it.
 func UpdateIndexEntry(site storage.Site, postPath, newTitle, newVersion string) error {
+	return UpdateIndexEntryMoved(site, postPath, postPath, newTitle, newVersion)
+}
+
+// UpdateIndexEntryMoved is UpdateIndexEntry for a post that may have moved
+// from postPath to newPath: the entry takes the new path and lists the old one
+// among its earlier paths.
+func UpdateIndexEntryMoved(site storage.Site, postPath, newPath, newTitle, newVersion string) error {
 	indexKey := metadata.BundleContentDir + "/" + metadata.PublicIndexFilename
 	return storage.WithKeyLock(site.Store(), indexKey, func() error {
-		return updateIndexEntryLocked(site, indexKey, postPath, newTitle, newVersion)
+		return updateIndexEntryLocked(site, indexKey, postPath, newPath, newTitle, newVersion)
 	})
 }
 
-func updateIndexEntryLocked(site storage.Site, indexKey, postPath, newTitle, newVersion string) error {
+func updateIndexEntryLocked(site storage.Site, indexKey, postPath, newPath, newTitle, newVersion string) error {
 	ctx := context.Background()
 	data, err := site.Store().Get(ctx, indexKey)
 	if err != nil {
@@ -839,6 +969,10 @@ func updateIndexEntryLocked(site storage.Site, indexKey, postPath, newTitle, new
 		}
 
 		if entry.Path == postPath {
+			if newPath != postPath {
+				entry.Previous = appendOnce(entry.Previous, postPath)
+				entry.Path = newPath
+			}
 			entry.Title = newTitle
 			entry.CurrentVersion = newVersion
 			// Refresh the terms from the SIGNED FILE, which republish has just
@@ -861,4 +995,13 @@ func updateIndexEntryLocked(site storage.Site, indexKey, postPath, newTitle, new
 	}
 
 	return site.Store().Put(ctx, indexKey, []byte(strings.Join(newLines, "\n")+"\n"))
+}
+
+func appendOnce(list []string, v string) []string {
+	for _, x := range list {
+		if x == v {
+			return list
+		}
+	}
+	return append(list, v)
 }

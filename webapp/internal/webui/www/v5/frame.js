@@ -160,12 +160,36 @@
   // not the operator of a laptop, a self-hosted or a remote instance.
   function footOperatorLinks(caps) { return !!(caps && caps.hasOperator); }
 
+  // ── invite (decided 2026-11-26) ──
+  // followLink is the owner's follow link, for a site polis.pub doesn't host
+  // (polis.pub/f/<domain> takes a full domain): polis.pub says it for its own.
+  function followLink(host) { return 'polis.pub/f/' + String(host || '').toLowerCase().replace(/^www\./, ''); }
+  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  // inviteRest is why the email fields give way, and when inviting by email
+  // opens again: reason "daily" (three in 24 hours) or "streak" (two days in a
+  // row), next the ISO time it opens; now for tests.
+  function inviteRest(reason, next, now) {
+    var t = new Date(next), n = now || new Date();
+    var hm = isNaN(t) ? '' : String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+    var day = function () {
+      if (isNaN(t)) return 'soon';
+      var a = new Date(n.getFullYear(), n.getMonth(), n.getDate()), b = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+      var d = Math.round((b - a) / 864e5);
+      return d <= 0 ? 'today at ' + hm : d === 1 ? 'tomorrow, ' + hm : 'on ' + DAYS[t.getDay()];
+    };
+    if (reason === 'streak') {
+      return 'You invited people on each of the last two days. Inviting by email opens again ' + (isNaN(t) ? 'soon' : 'on ' + DAYS[t.getDay()]) + '. Your link still works.';
+    }
+    return 'You\u2019ve sent today\u2019s invitations. Inviting by email opens again ' + day() + '. Your link still works.';
+  }
+
   var model = {
     footOperatorLinks: footOperatorLinks,
     SECTIONS: SECTIONS, GROUPS: GROUPS, DOT_SENTENCES: DOT_SENTENCES,
     encodeSentence: encodeSentence, decodeSentence: decodeSentence, route: route, address: address,
     lastSection: lastSection, legacyHash: legacyHash, menuOrder: menuOrder, inAppLink: inAppLink, DOT_EVERY: DOT_EVERY,
     avatarStyle: avatarStyle, initial: initial, menuClick: menuClick,
+    followLink: followLink, inviteRest: inviteRest,
   };
 
   // ── The drawing ──────────────────────────────────────────────────────
@@ -367,7 +391,7 @@
       var b = e.target.closest('.way');
       if (!b) return;
       var does = menuClick(b.dataset.way, state.section, b.classList.contains('has-new'), doc.body.classList.contains('focus'));
-      if (does === 'help') { e.stopPropagation(); if (!closeHelp()) openHelp(); return; }
+      if (does === 'help') { e.stopPropagation(); if (flyMode === 'help' && closeHelp()) return; openHelp(); return; }
       if (does === 'stay') return;
       if (does === 'top') {
         var still = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -433,7 +457,7 @@
     fly.hidden = false;
     fly.setAttribute('aria-hidden', 'true');
     // key is which help to show: the current section's, or 'polis' (the
-    // footer's "how it works": kay's orientation to polis itself).
+    // footer's "faq": kay's orientation to polis itself).
     function paintHelp(key) {
       var h = (root.PolisV5Help || {})[key || state.section];
       var body = $('fly-body');
@@ -463,13 +487,98 @@
         body.appendChild(box);
       }
     }
-    function openHelp(key) { paintHelp(key); doc.body.classList.add('flying'); fly.setAttribute('aria-hidden', 'false'); $('help').setAttribute('aria-expanded', 'true'); }
+    var flyMode = '';
+    function openHelp(key) {
+      flyMode = 'help';
+      paintHelp(key);
+      doc.body.classList.add('flying'); fly.setAttribute('aria-hidden', 'false'); fly.setAttribute('aria-label', 'Help');
+      $('help').setAttribute('aria-expanded', 'true');
+      if ($('invite')) $('invite').setAttribute('aria-expanded', 'false');
+    }
     function closeHelp() {
       if (!doc.body.classList.contains('flying')) return false;
       doc.body.classList.remove('flying');
       fly.setAttribute('aria-hidden', 'true');
       $('help').setAttribute('aria-expanded', 'false');
+      if ($('invite')) $('invite').setAttribute('aria-expanded', 'false');
+      flyMode = '';
       return true;
+    }
+
+    // ── invite, in the flyout: the owner's
+    // follow link, always; on polis.pub an email field for each invitation
+    // left today (up to three). Over the limit, or with no mail provider, the
+    // fields give way to why, and the link stays ──
+    var inv = { sent: [] };
+    function invEsc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function paintInvite(st) {
+      var body = $('fly-body');
+      var h = '<div class="inv-k inv-first">YOUR FOLLOW LINK</div>' +
+        '<div class="inv-row"><span class="inv-lnk">' + invEsc(st.link) + '</span><button class="slim" id="inv-copy" type="button">Copy</button></div>' +
+        '<p class="inv-sub">Share it anywhere. Anyone who opens it can follow you; someone new makes a site first, in a minute.</p>';
+      if (!st.mail) {
+        h += '<div class="inv-k">EMAIL INVITATIONS</div><div class="inv-rest">Email invitations are sent from polis.pub, for the sites it hosts. Here, share your link.</div>';
+      } else if (st.left > 0 || inv.sent.length) {
+        h += '<div class="inv-k">' + (st.left ? 'OR SEND AN INVITATION' : 'INVITATIONS SENT') + '<span class="left">' + st.left + ' of 3 left today</span></div>' +
+          inv.sent.map(function (e) { return '<div class="inv-sent">Sent to ' + invEsc(e) + '</div>'; }).join('');
+        for (var i = 0; i < st.left; i++) {
+          h += '<div class="inv-row"><input class="inv-in" type="email" autocomplete="off" spellcheck="false" placeholder="' + (i ? 'another email address' : 'their email address') + '" aria-label="Email address ' + (i + 1) + '"></div>';
+        }
+        h += st.left
+          ? '<p class="inv-sub inv-above">polis.pub emails each of them once, from you. If they join, they\u2019ll follow you from the start.</p>' +
+            '<div class="inv-go"><span class="inv-err" id="inv-err" role="alert"></span><button class="slim go" id="inv-send" type="button" disabled>Send</button></div>'
+          : '<div class="inv-rest">' + invEsc(model.inviteRest(st.reason, st.next_open)) + '</div>';
+      } else {
+        h += '<div class="inv-k">OR SEND AN INVITATION</div><div class="inv-rest">' + invEsc(model.inviteRest(st.reason, st.next_open)) + '</div>';
+      }
+      body.innerHTML = h;
+      $('inv-copy').onclick = function () {
+        try { navigator.clipboard.writeText('https://' + st.link).catch(function () {}); } catch (x) { /* no clipboard here */ }
+        $('inv-copy').textContent = 'Copied';
+        setTimeout(function () { if ($('inv-copy')) $('inv-copy').textContent = 'Copy'; }, 1400);
+      };
+      var ins = Array.prototype.slice.call(body.querySelectorAll('.inv-in'));
+      ins.forEach(function (i) {
+        i.addEventListener('input', function () {
+          i.classList.remove('bad');
+          $('inv-err').textContent = '';
+          $('inv-send').disabled = !ins.some(function (x) { return x.value.trim(); });
+        });
+        i.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !$('inv-send').disabled) $('inv-send').click(); });
+      });
+      if ($('inv-send')) $('inv-send').onclick = async function () {
+        var emails = ins.map(function (i) { return i.value.trim(); }).filter(Boolean);
+        var b = $('inv-send');
+        b.disabled = true;
+        var r = await api.post('/api/account/invites', { emails: emails });
+        if (!r.ok) {
+          b.disabled = false;
+          $('inv-err').textContent = r.error;
+          var bad = r.data && r.data.bad;
+          ins.forEach(function (i) { if (bad && i.value.trim().toLowerCase() === bad) i.classList.add('bad'); });
+          if (r.data && r.data.sent && r.data.sent.length) { inv.sent = inv.sent.concat(r.data.sent); }
+          if (r.status === 429 && r.data) paintInvite(r.data);
+          return;
+        }
+        // ⛔ The same words whatever happened to each address: an invitation never says who is on polis.
+        inv.sent = inv.sent.concat(r.data.sent || []);
+        paintInvite(r.data);
+        var first = $('fly-body').querySelector('.inv-in');
+        if (first) first.focus();
+      };
+      setTimeout(function () { var first = body.querySelector('.inv-in'); if (first) first.focus(); }, 80);
+    }
+    async function openInvite() {
+      flyMode = 'invite';
+      $('fly-body').innerHTML = '';
+      doc.body.classList.add('flying'); fly.setAttribute('aria-hidden', 'false'); fly.setAttribute('aria-label', 'Invite');
+      $('invite').setAttribute('aria-expanded', 'true');
+      $('help').setAttribute('aria-expanded', 'false');
+      var r = await api.get('/api/account/invites');
+      if (flyMode !== 'invite') return;
+      // A site polis.pub doesn't host has no invitations to send: the link alone.
+      var host = (state.site && hostOf(state.site.base_url)) || root.location.host;
+      paintInvite(r.ok && r.data ? r.data : { mail: false, link: model.followLink(host), left: 0 });
     }
     $('fly-x').onclick = closeHelp;
     fly.addEventListener('click', function (e) {
@@ -479,16 +588,18 @@
       var r = route(a.getAttribute('href'));
       go(r.section || 'gather', { group: r.group, sentence: r.sentence });
     });
-    doc.addEventListener('click', function (e) { if (doc.body.classList.contains('flying') && !e.target.closest('#fly, #help')) closeHelp(); }, true);
+    doc.addEventListener('click', function (e) { if (doc.body.classList.contains('flying') && !e.target.closest('#fly, #help, #invite')) closeHelp(); }, true);
     doc.addEventListener('keydown', function (e) { if (e.key === 'Escape' && closeHelp()) e.stopImmediatePropagation(); }, true);
 
-    // ── the footer (3.2, decided 2026-11-23): invite (still to be built), how it
-    // works (kay's orientation, in the help flyout), and on polis.pub only its
-    // terms and privacy: polis.pub is not the operator of any other instance ──
+    // ── the footer (3.2, decided 2026-11-23; "how it works" renamed faq
+    // 2026-11-24): invite (still to be built), faq (kay's orientation, in the
+    // help flyout), and on polis.pub only its terms and privacy: polis.pub is
+    // not the operator of any other instance. No verify and no wordmark here:
+    // both are the public site's only ──
     var foot = $('foot');
-    foot.innerHTML = '<button class="invite" id="invite" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>invite</button>' +
-      '<button class="how" id="how" type="button" aria-controls="fly">how it works</button>';
-    $('invite').onclick = function () { hint('Inviting people is coming back in its own pass.'); };
+    foot.innerHTML = '<button class="invite" id="invite" type="button" aria-controls="fly" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>invite</button>' +
+      '<button class="how" id="how" type="button" aria-controls="fly">faq</button>';
+    $('invite').onclick = function (e) { e.stopPropagation(); if (flyMode === 'invite' && closeHelp()) return; openInvite(); };
     $('how').onclick = function (e) { e.stopPropagation(); openHelp('polis'); };
     api.get('/v1/openapi.json').then(function (r) {
       var caps = r.ok && r.data ? r.data['x-polis-capabilities'] || {} : {};

@@ -110,7 +110,7 @@ func TestAPostPublishedThroughTheEngineKeepsTheLicenceItsAuthorWrote(t *testing.
 	// ⭐ The same input through the publish path the CLI and the old browser
 	// app use yields the same terms (only the timestamp differs).
 	want, err := publish.PublishPost(storage.At(dir), "# Take it too\n\nUse this freely.\n", "", priv,
-		&publish.DiscoveryConfig{BaseURL: licensedBase, LicenseProfile: "open"})
+		&publish.Config{BaseURL: licensedBase, LicenseProfile: "open"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/vdibart/polis-cli/webapp/internal/webui"
 	"io"
 	"io/fs"
@@ -456,5 +457,98 @@ func TestAgentsCannotSendCommentsSignedEarlier(t *testing.T) {
 	code, out := apiCall(t, h, "POST", "/v1/content/comment", token, `{"comment_id":"20261113-anything"}`)
 	if code/100 == 2 {
 		t.Errorf("= %d %v", code, out)
+	}
+}
+
+// ⭐ The owner changes what a connected agent may do, and it stays connected:
+// its token keeps working, its next request is judged by the new scopes
+// (widened and narrowed), the Agents list still shows ONE connection, and the
+// host is told to move the sign-in tokens. An agent can never do this itself.
+func TestTheOwnerChangesAConnectionsScopesWithoutDisconnectingIt(t *testing.T) {
+	s, h := queryRoutes(t)
+	token, key := mintVia(t, s, "Claude Code", "read", "publish")
+	grantID := grantIDOf(t, s, key["id"].(string))
+	var moved [3]string
+	s.ConnectionChanged = func(_ context.Context, oldID, newID, newURL string) error {
+		moved = [3]string{oldID, newID, newURL}
+		return nil
+	}
+	if code := send(t, h, "GET", "/v1/site/webhooks", token, ""); code != http.StatusOK {
+		t.Fatalf("read before = %d", code)
+	}
+	if code := send(t, h, "POST", "/v1/site/webhooks", token, `{"sentence":"all posts from me","target":"https://example.com/hook"}`); code != http.StatusForbidden {
+		t.Fatalf("add a webhook without integrations = %d, want 403", code)
+	}
+
+	// An agent's own token cannot change its permissions.
+	// (403, owner only: the route exists, so a 404 here would prove nothing.)
+	if code := send(t, h, "POST", "/v1/agents/connections/change", token, `{"grant_id":"`+grantID+`","scopes":["read","integrations"]}`); code != http.StatusForbidden {
+		t.Fatalf("an agent changing its own scopes = %d, want 403", code)
+	}
+
+	w := httptest.NewRecorder()
+	s.handleConnectionChange(w, httptest.NewRequest(http.MethodPost, "/v1/agents/connections/change",
+		strings.NewReader(`{"grant_id":"`+grantID+`","scopes":["read","integrations"]}`)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("change = %d %s", w.Code, w.Body.String())
+	}
+	if moved[0] != grantID || moved[1] == "" || moved[1] == grantID {
+		t.Errorf("host told %v", moved)
+	}
+
+	// Widened: the new scope's operation is callable with the same token.
+	if code := send(t, h, "POST", "/v1/site/webhooks", token, `{"sentence":"all posts from me","target":"https://example.com/hook"}`); code >= 400 && code != http.StatusBadRequest {
+		t.Errorf("add a webhook after the change = %d, want it allowed", code)
+	}
+	// Narrowed: publish is gone.
+	if code := send(t, h, "POST", "/v1/content/post", token, `{"markdown":"# x"}`); code != http.StatusForbidden {
+		t.Errorf("publish after narrowing = %d, want 403", code)
+	}
+
+	list := s.connectionsSettings()
+	if len(list) != 1 || !list[0].Live || list[0].GrantID != moved[1] || strings.Join(list[0].Scopes, " ") != "read integrations" {
+		t.Fatalf("the Agents list = %+v, want one live connection on the new grant", list)
+	}
+
+	// Same scopes again: nothing to change.
+	w = httptest.NewRecorder()
+	s.handleConnectionChange(w, httptest.NewRequest(http.MethodPost, "/v1/agents/connections/change",
+		strings.NewReader(`{"grant_id":"`+moved[1]+`","scopes":["integrations","read"]}`)))
+	if w.Code != http.StatusConflict {
+		t.Errorf("unchanged = %d", w.Code)
+	}
+	// Never full.
+	w = httptest.NewRecorder()
+	s.handleConnectionChange(w, httptest.NewRequest(http.MethodPost, "/v1/agents/connections/change",
+		strings.NewReader(`{"grant_id":"`+moved[1]+`","scopes":["full"]}`)))
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("full = %d", w.Code)
+	}
+	// The old grant is no connection any more.
+	w = httptest.NewRecorder()
+	s.handleConnectionChange(w, httptest.NewRequest(http.MethodPost, "/v1/agents/connections/change",
+		strings.NewReader(`{"grant_id":"`+grantID+`","scopes":["read"]}`)))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("the replaced grant = %d", w.Code)
+	}
+}
+
+// If the host cannot move the sign-in tokens, nothing changes.
+func TestAFailedHostRepointChangesNothing(t *testing.T) {
+	s, h := queryRoutes(t)
+	token, key := mintVia(t, s, "Claude Code", "read", "publish")
+	grantID := grantIDOf(t, s, key["id"].(string))
+	s.ConnectionChanged = func(context.Context, string, string, string) error { return errors.New("store down") }
+	w := httptest.NewRecorder()
+	s.handleConnectionChange(w, httptest.NewRequest(http.MethodPost, "/v1/agents/connections/change",
+		strings.NewReader(`{"grant_id":"`+grantID+`","scopes":["read"]}`)))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("change = %d", w.Code)
+	}
+	if code := send(t, h, "POST", "/v1/content/post", token, `{"markdown":"# still"}`); code != http.StatusCreated {
+		t.Errorf("after a failed change the connection lost publish: %d", code)
+	}
+	if list := s.connectionsSettings(); len(list) != 1 || list[0].GrantID != grantID || !list[0].Live {
+		t.Errorf("list = %+v", list)
 	}
 }

@@ -4,6 +4,8 @@
 
 > **This is the deep reference.** For the narrative introductions to each concept, start with:
 > [bundles.md](bundles.md) → [content-types.md](content-types.md) → [shapes.md](shapes.md) → [themes.md](themes.md), and place them in the larger picture via [architecture.md](architecture.md). This file documents the full schemas, validation rules, filesystem layout, and event catalog that the narrative docs reference.
+>
+> **Scope note.** The discovery service is not in the public repository, so the files this page names under `discovery-service/` cannot be opened here. The [DS API reference](../../ds/developer/api-reference.md) is the public contract for its behaviour.
 
 The polis content system organizes all site data around **bundles** -- namespaced packages that declare content types, events, storage layout, and handler dispatch. The initial bundle `pub.polis.core` declares nine content types: post, comment, follow, dm, tag, attestation, actor, license, and theme. (A further data shape, `pub.polis.feed`, is a *derived* local cache — not a declared bundle type; see the note in the Content Types section.) Third-party bundles extend the system with custom types without modifying the core protocol.
 

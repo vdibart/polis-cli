@@ -71,7 +71,25 @@ type Host struct {
 	// SwitchedOff reports whether the host's operator has switched a feature
 	// off, right now (switches.go). nil means nothing is ever off.
 	SwitchedOff func(name string) bool
+	// ReaderTokens checks a reader's widget token: the site owner's own
+	// credential for commenting and following from a page elsewhere (the
+	// widget, or a developer's headless client), comment and follow scopes
+	// alone, no grant, never marked. The host decides the origin binding and
+	// answers false for a token used from anywhere it may not be. nil where
+	// the host issues none.
+	ReaderTokens func(r *http.Request, token string) (ReaderToken, bool)
 }
+
+// ReaderToken is what a reader's widget token presents.
+type ReaderToken struct {
+	// ID names it in logs (never the token).
+	ID string
+	// Origin is the page origin it is bound to ("" for the host's own pages).
+	Origin string
+}
+
+// readerScopes are all a reader token may do.
+var readerScopes = []string{apidesc.ScopeComment, apidesc.ScopeFollow}
 
 // ownerSession reports whether the request is the owner, signed in, on the
 // site's own page, presenting no token. ⭐ A request that presents a token is
@@ -120,6 +138,19 @@ func (h *handlers) lookupToken(site storage.Site, r *http.Request, token string)
 	if h.host != nil && h.host.Tokens != nil {
 		if g, ok := h.host.Tokens(r, token); ok && g.GrantURL != "" && len(g.Scopes) > 0 {
 			return ops.APIKey{ID: g.ID, Name: g.ID, Scopes: append([]string(nil), g.Scopes...), Grant: g.GrantURL}, true
+		}
+	}
+	// ⛔ A reader's token reaches exactly three operations, comment.create,
+	// follow.create and follow.delete, matched by method and path: never
+	// comment.update (rewriting the reader's earlier signed comments) or any
+	// read, whatever its scopes would otherwise allow. Anywhere else it is no
+	// credential at all.
+	if h.host != nil && h.host.ReaderTokens != nil && r.Method == http.MethodPost && readerCrossOrigin[r.URL.Path] {
+		if rt, ok := h.host.ReaderTokens(r, token); ok {
+			if m := ops.RequestMetaFrom(r.Context()); m != nil {
+				m.Surface = ops.SurfaceWidget
+			}
+			return ops.APIKey{ID: "reader:" + rt.ID, Name: "reader", Scopes: append([]string(nil), readerScopes...), Reader: true}, true
 		}
 	}
 	return ops.APIKey{}, false
@@ -407,7 +438,13 @@ func (h *handlers) requireScope(w http.ResponseWriter, r *http.Request, site sto
 	// owner's session never reaches here, and the owner's full key is the
 	// owner. 503 (WriteSwitchedOff), never a 401 or 403 that would tell the
 	// client its token is bad.
-	if valid && !key.Unscoped() &&
+	// A reader's token is the reader, not an agent: the widget's own switch
+	// stops it, not the agents'.
+	if valid && key.Reader && r.Method != http.MethodGet && h.switchedOff(SwitchWidgetComments) {
+		WriteSwitchedOff(w)
+		return false
+	}
+	if valid && !key.Unscoped() && !key.Reader &&
 		(h.switchedOff(SwitchAPITokens) || (r.Method != http.MethodGet && h.switchedOff(SwitchAgentWrites))) {
 		WriteSwitchedOff(w)
 		return false
@@ -470,6 +507,11 @@ func (h *handlers) requireScope(w http.ResponseWriter, r *http.Request, site sto
 // write, until the owner renews it by opening the keys list.
 func (h *handlers) checkGrant(w http.ResponseWriter, r *http.Request, site storage.Site, key ops.APIKey, scope string) bool {
 	if key.Unscoped() {
+		return true
+	}
+	// ⛔ A reader's token is the reader's own credential: no grant, no marker.
+	// Its scopes were checked above.
+	if key.Reader {
 		return true
 	}
 	refuse := func(status int, code, reason, msg string) bool {
@@ -554,7 +596,7 @@ func (h *handlers) actsRecorded(site storage.Site, next http.HandlerFunc) http.H
 			// ⭐ The owner's own write, through their app or their own token.
 			// Not a refused one (it was nobody's act), and not another site's
 			// signed delivery (that is not the owner writing).
-			if (surface == ops.SurfaceOwnerApp || surface == ops.SurfaceToken) && sw.status < 400 {
+			if (surface == ops.SurfaceOwnerApp || surface == ops.SurfaceToken || surface == ops.SurfaceWidget) && sw.status < 400 {
 				_ = connection.RecordAct(site, act)
 			}
 			return
@@ -717,6 +759,10 @@ var AgentWrites = map[string]string{
 	// ⚠️ Removing an entry leaves no entry to carry a marker (as unbless), so
 	// the unfollow is recorded; each denial it causes is a marked request.
 	"follow.delete": RecordedInActLog,
+	// A webhook subscription is the site's private config, not signed.
+	"site.add_webhook":    RecordedInActLog,
+	"site.remove_webhook": RecordedInActLog,
+	"site.ping_webhook":   RecordedInActLog,
 }
 
 // writeAuditFields is pub.polis.api.write's fields with the request's own

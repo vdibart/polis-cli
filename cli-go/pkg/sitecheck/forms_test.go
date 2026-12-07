@@ -79,6 +79,7 @@ func assertFormsAgree(t *testing.T, dir, url string) {
 	local := RunLocalWith(dir, nil)
 	remote := NewRemote()
 	remote.DSKeys = nil
+	remote.DSRecords = nil
 	rep := remote.RunSite(url)
 	if local.FatalError != "" || rep.FatalError != "" {
 		t.Fatalf("a run could not start: local=%q remote=%q", local.FatalError, rep.FatalError)

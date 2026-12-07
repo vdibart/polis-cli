@@ -35,7 +35,7 @@ func TestAnAgentsPostIsRegisteredMarkedAndUpkeepIsNot(t *testing.T) {
 			defer srv.Close()
 			dataDir, priv := setupDataDir(t, srv.URL)
 			result := writeWitnessTestPost(t, dataDir)
-			cfg := &DiscoveryConfig{DiscoveryURL: srv.URL, BaseURL: "https://alice.example"}
+			cfg := &Config{DiscoveryURL: srv.URL, BaseURL: "https://alice.example"}
 			var err error
 			if name == "agent" {
 				err = registerPost(storage.At(dataDir), result, priv, cfg, m)

@@ -46,8 +46,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
-<link rel="stylesheet" href="/styles.css?v=0.3.16">
-<script src="/v5.js?v=0.3.16" defer></script>
+<link rel="stylesheet" href="/styles.css?v=0.3.24">
+<script src="/v5.js?v=0.3.24" defer></script>
 </head>
 <body class="v5 single" data-sec="comments" data-site="example.com">
 
@@ -62,7 +62,7 @@
 <main class="col">
 
 <article class="item cmt open" data-path="/comments/20260327/still-waiting.html" data-focus>
-  <div class="stick" aria-hidden="true"><div class="srow"><div class="sin"><span class="avatar-initial">V</span><span class="sdate">27 Mar 2026</span><span class="sttl"><small>replied to</small><span>“Another”</span> <small>on other.example</small></span></div></div></div>
+  <div class="stick" aria-hidden="true"><div class="srow"><div class="sin"><span class="avatar-initial">V</span><span class="sdate">27 Mar 2026</span><span class="sttl"><small>replied to</small><span>“Another”</span> <small>on other.example</small></span><span class="stools"><button class="copy" type="button" data-path="/comments/20260327/still-waiting.html" tabindex="-1" aria-label="Copy the link" title="Copy the link"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button></span></div></div></div>
   <div class="hd"><span class="avatar-initial">V</span><a class="hdt perma" href="/comments/20260327/still-waiting.html"><time datetime="2026-03-27T12:00:00Z">27 Mar 2026</time></a></div>
   <h1 class="on">replied to <a class="pq" href="https://other.example/posts/20260302/another.html" rel="noopener">“Another”</a> <span class="site">on <a href="https://other.example" rel="noopener">other.example</a></span></h1>
   <div class="ex"><p>A thought, not yet blessed.</p>
@@ -71,7 +71,7 @@
 </article>
 
 <article class="item cmt" data-path="/comments/20260326/on-their-post.html" data-neighbour data-blessed="1">
-  <div class="stick" aria-hidden="true"><div class="srow"><div class="sin"><span class="avatar-initial">V</span><span class="sdate">26 Mar 2026</span><span class="sttl"><small>replied to</small><span>“Their Post”</span> <small>on other.example</small></span></div></div></div>
+  <div class="stick" aria-hidden="true"><div class="srow"><div class="sin"><span class="avatar-initial">V</span><span class="sdate">26 Mar 2026</span><span class="sttl"><small>replied to</small><span>“Their Post”</span> <small>on other.example</small></span><span class="stools"><button class="copy" type="button" data-path="/comments/20260326/on-their-post.html" tabindex="-1" aria-label="Copy the link" title="Copy the link"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button></span></div></div></div>
   <div class="hd"><span class="avatar-initial">V</span><a class="hdt perma" href="/comments/20260326/on-their-post.html"><time datetime="2026-03-26T12:00:00Z">26 Mar 2026</time></a></div>
   <div class="on">replied to <a class="pq" href="https://other.example/posts/20260301/their-post.html" rel="noopener">“Their Post”</a> <span class="site">on <a href="https://other.example" rel="noopener">other.example</a></span></div>
   <div class="ex"><p>So it’s about the value of the item … interesting angle.</p></div>
@@ -80,16 +80,17 @@
 
 </main>
 
+
 <footer class="foot">
-  <a href="/license">terms of use</a>
-  <a href="/.well-known/polis">check the signatures</a>
+  <a class="terms" href="/license">terms</a>
+  <a class="verify" href="https://validate.polis.pub/?url=example.com" rel="noopener">verify</a>
   <span class="spacer"></span>
-  <span class="made">a <b>polis</b> site</span>
+  <span class="made"><a href="https://polis.pub/gather" title="The latest from all of polis">a <b>polis</b> site</a></span>
 </footer>
 
 <div id="polis-nav-root"></div>
 
-<script src="https://polis.pub/widget-1.6.2.js" crossorigin="anonymous" defer></script>
+<script src="https://polis.pub/widget-1.8.0.js" crossorigin="anonymous" defer></script>
 
 </body>
 </html>

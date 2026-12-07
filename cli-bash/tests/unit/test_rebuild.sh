@@ -78,6 +78,41 @@ test_rebuild_twice_does_not_duplicate_preserved_lines() {
     return 0
 }
 
+# Test: a title the frontmatter holds YAML-quoted (as the Go CLI writes one
+# containing ": ") is indexed as the title itself, without the quotes.
+test_rebuild_unquotes_yaml_quoted_title() {
+    setup_test_env "rebuild_unquotes_title"
+    trap teardown_test_env EXIT
+
+    "$POLIS_BIN" --json init > /dev/null 2>&1 || return 1
+    create_sample_post "my-post.md" "Test Post" > /dev/null
+    "$POLIS_BIN" --json post my-post.md > /dev/null 2>&1 || return 1
+
+    local post_file
+    post_file=$(find content/pub.polis.core/post -name 'my-post.md' | head -1)
+    if [ -z "$post_file" ]; then
+        log_error "Published post not found"
+        return 1
+    fi
+    local quoted='title: "Recent notes: \"quoted\""'
+    awk -v q="$quoted" '!done && /^title:/ {print q; done=1; next} {print}' "$post_file" > "$post_file.tmp" \
+        && mv "$post_file.tmp" "$post_file"
+
+    "$POLIS_BIN" --json rebuild --posts > /dev/null 2>&1 || return 1
+
+    local title
+    title=$(jq -r 'select(.type == "post") | .title' "$REBUILD_INDEX")
+    if [ "$title" != 'Recent notes: "quoted"' ]; then
+        log_error "Expected the unquoted title, got: $title"
+        grep '^title:' "$post_file" >&2
+        return 1
+    fi
+
+    log "  [OK] Quoted title indexed without its quotes"
+    return 0
+}
+
 # Run tests
 run_test "Rebuild Preserves Tag And Attestation Lines" test_rebuild_preserves_tag_and_attestation_lines
 run_test "Rebuild Twice Does Not Duplicate Preserved Lines" test_rebuild_twice_does_not_duplicate_preserved_lines
+run_test "Rebuild Unquotes A YAML-Quoted Title" test_rebuild_unquotes_yaml_quoted_title

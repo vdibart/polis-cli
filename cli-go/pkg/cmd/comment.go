@@ -358,7 +358,7 @@ func handleCommentSync(args []string) {
 	privKey, _ := loadPrivateKey(dir)
 	client := discovery.NewAuthenticatedClient(discoveryURL, myDomain, privKey)
 
-	result, err := comment.SyncPendingComments(storage.At(dir), baseURL, client, nil)
+	result, err := comment.SyncPendingComments(storage.At(dir), baseURL, client, nil, privKey)
 	if err != nil {
 		exitError("Failed to sync comments: %v", err)
 	}

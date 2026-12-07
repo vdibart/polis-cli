@@ -93,7 +93,7 @@ Tool names are what the server offers; it offers only what this connection's gra
 
 | Job | MCP | CLI |
 |---|---|---|
-| **Publish** a post (titles guide) | `post_create`; edit with `post_update` | `polis --json post <file>` (any path; `--filename`, `--license`); an update: `polis --json republish <file>` |
+| **Publish** a post (titles guide, which also covers its address, and a button: `class="action"` on a link, never `style`) | `post_create`; edit with `post_update`. An address the owner chose goes in `page_path` (e.g. `/writing/my-post`; on an update, `""` returns it to the default) | `polis --json post <file>` (any path; `--filename`, `--license`, `--path /writing/my-post`); an update: `polis --json republish <file>` (`--path <new address>`, or `--path default`) |
 | **Reply** to a post (replies guide) | find it with `query_pql`, send with `comment_create` | `polis --json preview <url>` to read it; `polis --json comment draft <url>` gives a draft id; write the reply below the frontmatter of `.polis/bundles/pub.polis.core/comments/drafts/<id>.md`; `polis --json comment sign <id>` signs, publishes and sends it to the post's author. If it exits non-zero with `sent: false`, the reply is signed and kept in pending: tell the owner why (`send_error`, or `status: "deferred"` for a site not registered with the discovery service) and retry with `polis --json comment send <id>` |
 | **Review blessings** (blessing-review guide) | `query_pql` "all comments from all polis to bless", then `comment_bless` / `comment_deny` | `polis --json blessing requests` (each request's `comment_version`, `author`, `in_reply_to`, `comment_url`); `polis --json preview <comment_url>`; `polis --json blessing grant <comment_version>` or `deny` |
 | **What's new** in the network (untrusted guide) | `query_pql` "all posts from my network", "all comments from my network" | `polis --json discover` (`--author <url>` for one); a site's public index is `<site>/content/pub.polis.core/index.jsonl` |
@@ -101,7 +101,7 @@ Tool names are what the server offers; it offers only what this connection's gra
 | **Status** | `site_status`, `site_validate` | `polis --json about`, `polis --json validate`, `polis --json notifications` |
 | **Follow** / unfollow | `follow_create` / `follow_delete` with `{"url"}` (needs the connection's `follow` scope; following is public, and it also blesses that author's waiting comments where the owner's rules say so: say both); `follow_list` to check first | `polis --json follow <url>`; `polis --json unfollow <url>` |
 | **Tags** | `tag_list`; applying a tag has no tool (tagging stays with the owner): say so, then the CLI | `polis --json tag list\|show <name>\|apply <name> <uri>\|remove <name> <uri>\|delete <name>` (confirm a delete) |
-| **Restyle** (style guide) | `theme_tokens`, then `site_set_tokens` (the old values first, to put back) | none: say so |
+| **Restyle** (style guide) | `theme_tokens`, then `site_set_tokens` (the old values first, to put back); an action button's colours are the tokens `action` and `action-ink` | none: say so |
 | **Name, bio, avatar** | `site_set_name`, `site_set_about`, `site_set_avatar` | `polis site set author-name <name>`, `polis site set avatar …` |
 
 Every write above shows the owner what will go out and waits for their go-ahead first. On the CLI, the

@@ -30,7 +30,9 @@ function stubPage(extra) {
 
 function loadWidget() {
     stubPage();
-    (0, eval)(fs.readFileSync(path.join(hosted, 'widget/widget.js'), 'utf8'));
+    // What polis.pub serves: the headless core, then the drawing.
+    (0, eval)(fs.readFileSync(path.join(hosted, 'widget/core.js'), 'utf8') + '\n' +
+        fs.readFileSync(path.join(hosted, 'widget/widget.js'), 'utf8'));
     return window.PolisWidget;
 }
 
@@ -54,7 +56,9 @@ test('a signed-in visitor replies as their own site, published there', () => {
     // Not yet connected on this site: publishing goes through the confirmed connect, and back here.
     const k = w.v5ReplyModel({ state: 'known', instanceUrl: 'https://maren.polis.pub' }, config);
     assert.ok(k.href.startsWith('https://maren.polis.pub/api/widget/connect?return='), k.href);
-    assert.ok(decodeURIComponent(k.href.split('return=')[1]).endsWith('#comments'));
+    const connect = new URL(k.href);
+    assert.ok(connect.searchParams.get('return').endsWith('#comments'));
+    assert.equal(connect.searchParams.get('author'), 'bob.polis.pub'); // so a display website can be checked;
 });
 
 test('the owner is sent to write, at this post', () => {

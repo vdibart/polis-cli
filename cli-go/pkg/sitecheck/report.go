@@ -17,6 +17,9 @@ const (
 	FamilyBundle   = "bundle-registry-health"
 	// FamilyAgents: do the acts the site's user agents made add up (agentacts.go).
 	FamilyAgents = "agent-act-accountability"
+	// FamilyDisplay is a display website's: its confirmation file, the signed
+	// record each site it names issued for it, and its posts at their addresses.
+	FamilyDisplay = "display-website"
 )
 
 // Outcome is what happened to one check.
@@ -96,11 +99,22 @@ type Report struct {
 	// Errors holds a fatal problem that stopped the run before any check could
 	// be attempted (an unreadable directory, an unreachable host).
 	FatalError string `json:"fatal_error,omitempty"`
+	// RedirectedFrom is the address asked when it redirected to Target (a
+	// display website's bare domain to its www, or the reverse): the report is
+	// about Target, never about the address asked.
+	RedirectedFrom string `json:"redirected_from,omitempty"`
+	// Sources are the reports of the polis sites a display website displays,
+	// each validated as a whole. Only a display website's report has any.
+	Sources []*Report `json:"sources,omitempty"`
 
 	// dsKeys is where witness signatures get their discovery-service keys
 	// (SIGNET epic 32 D8). Carried on the run so the checks that need it do not
 	// all grow a parameter; never serialized.
 	dsKeys DSKeyLookup
+	// dsRecords is where the published key history is compared with a
+	// discovery service's own record of it; nil skips that comparison, and the
+	// check says so. Never serialized.
+	dsRecords DSRecordLookup
 }
 
 const (
@@ -118,8 +132,20 @@ const (
 // reason given on OutcomeWarning — they describe the site's surroundings, and
 // exiting non-zero on one would break CI over something CI cannot fix.
 func (r *Report) OK() bool {
-	return r.FatalError == "" && r.Totals.Failed == 0
+	if r.FatalError != "" || r.Totals.Failed != 0 {
+		return false
+	}
+	for _, s := range r.Sources {
+		if !s.OK() {
+			return false
+		}
+	}
+	return true
 }
+
+// Add records a check made outside this package (a display website's,
+// pkg/displaycheck), counted like any other.
+func (r *Report) Add(c Check) { r.add(c) }
 
 func (r *Report) add(c Check) {
 	r.Checks = append(r.Checks, c)

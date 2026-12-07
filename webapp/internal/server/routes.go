@@ -88,7 +88,7 @@ func SetupRoutes(mux *http.ServeMux, s *Server) {
 	// infinity-stream shell. Public wrapper + per-IP limiter; owner-private
 	// scopes are refused by the owner gate (PQLRequiresOwner), never by this
 	// handler.
-	mux.HandleFunc("/pql/", publicContentMiddleware(sharedPublicContentLimiter, s.Proxy, s.handleStreamPQL))
+	mux.HandleFunc("/pql/", publicContentMiddleware(sharedPublicContentLimiter, s.Proxy, WithDisplays(s.displays, s.handleStreamPQL)))
 	// The v5 style guide, for an agent changing how a site looks.
 	mux.HandleFunc(styleguide.Path, s.handleStyleGuide)
 	// Serve generated favicon from data dir (avatar-based, overrides embedded fallback)
@@ -118,7 +118,7 @@ func SetupReaderRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("/api/v1/stream/focus-comment", publicContentMiddleware(sharedPublicContentLimiter, s.Proxy, s.handleStreamFocusComment))
 	mux.HandleFunc("/api/v1/stream/body", publicContentMiddleware(sharedPublicContentLimiter, s.Proxy, s.handleStreamBody))
 	// PQL-native data endpoint — same wrapper as in SetupRoutes.
-	mux.HandleFunc("/pql/", publicContentMiddleware(sharedPublicContentLimiter, s.Proxy, s.handleStreamPQL))
+	mux.HandleFunc("/pql/", publicContentMiddleware(sharedPublicContentLimiter, s.Proxy, WithDisplays(s.displays, s.handleStreamPQL)))
 	// The v5 style guide, as in SetupRoutes.
 	mux.HandleFunc(styleguide.Path, s.handleStyleGuide)
 

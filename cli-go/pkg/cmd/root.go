@@ -213,7 +213,7 @@ func Execute(args []string) {
 		switch command {
 		case "post", "republish", "comment", "follow", "unfollow", "discover",
 			"blessing", "register", "unregister", "dm", "clone", "rotate-key", "branch", "tag",
-			"license", "attest", "actor":
+			"license", "attest", "actor", "projection":
 			logCLIAction(command, map[string]interface{}{
 				"args_count": len(cmdArgs),
 			})
@@ -275,6 +275,8 @@ func Execute(args []string) {
 		handleTag(cmdArgs)
 	case "attest":
 		handleAttest(cmdArgs)
+	case "projection":
+		handleProjection(cmdArgs)
 	case "actor":
 		handleActor(cmdArgs)
 	case "license":
@@ -375,6 +377,10 @@ Commands related to signed claims about others' work and identities:
   polis attest verify [id]        Verify issued attestations
   polis attest withdraw <id>      Retract a claim you issued (adds a record, deletes nothing)
   polis attest register <id>      Announce a record this site already issued to the discovery service
+  polis projection check <domain> See whether a website you built names this site yet
+  polis projection add <domain>   Authorise a website to display this site (once it names it)
+  polis projection list           The websites this site has authorised
+  polis projection remove <domain> Withdraw one (adds a record, deletes nothing)
 
 Commands for an operator that runs system actors:
   polis actor register <domain>   Add or update an actor in this operator's registry
@@ -387,7 +393,8 @@ Commands for an operator that runs system actors:
                                   (a claim, corroborated only by the operator's registry)
 
 Commands related to site administration:
-  polis register                  Register site with discovery service
+  polis register [--allow-display-website]
+                                  Register site with discovery service
   polis unregister [--force]      Unregister site
   polis render [--force]          Render markdown to HTML
   polis validate                  Check this site: signatures, index, policies, keys, bundle
@@ -439,6 +446,9 @@ Commands related to local configuration:
                                   Set the display name in .well-known/polis
   polis site set avatar [--bg C --fg C --border C --border-w N --pattern P --pattern-color C | --clear]
                                   Set the avatar in .well-known/polis
+  polis site set theme <name>     Switch to another of the site's themes (one
+                                  its shape can draw; reserved themes refused)
+                                  and render the site with it
   polis site rewrite-unsigned <path>
                                   Rewrite a signed file a newer polis wrote,
                                   dropping what this version cannot read and

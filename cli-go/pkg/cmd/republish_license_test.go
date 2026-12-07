@@ -38,7 +38,7 @@ func TestRepublishCarriesTheLicenceWrittenOnTheNewVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, err := publish.PublishPost(storage.At(dir), "# Notes\n\nFirst take.\n", "notes", priv,
-		&publish.DiscoveryConfig{BaseURL: "https://maya.example"})
+		&publish.Config{BaseURL: "https://maya.example"})
 	if err != nil {
 		t.Fatal(err)
 	}

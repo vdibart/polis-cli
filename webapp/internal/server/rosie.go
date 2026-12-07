@@ -482,8 +482,8 @@ func (s *Server) rosieConfig() agent.Config {
 	return cfg
 }
 
-// rosieSettings describes Rosie for Settings → Rosie. Always carries the text,
-// so the screen renders the ONE source string (D11).
+// rosieSettings describes Rosie for the Rosie settings (/v1/agents/rosie).
+// Always carries the text, so every reader shows the ONE source string (D11).
 func (s *Server) rosieSettings() map[string]interface{} {
 	out := map[string]interface{}{
 		"text":        agent.RosieText,

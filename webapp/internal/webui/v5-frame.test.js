@@ -151,7 +151,7 @@ test('a 401 tells the app once that it is signed out, and a success clears it', 
 });
 
 // The footer (3.2, decided 2026-11-23): terms and privacy are polis.pub's, so
-// they appear only on polis.pub; "how it works" opens kay's orientation, whose
+// they appear only on polis.pub; "faq" (once "how it works") opens kay's orientation, whose
 // developer link is the GitHub docs.
 test('the footer links to polis.pub terms and privacy on polis.pub only', () => {
   assert.strictEqual(model.footOperatorLinks({ hasOperator: true, hasPublicApi: true }), true);
@@ -160,11 +160,24 @@ test('the footer links to polis.pub terms and privacy on polis.pub only', () => 
   assert.strictEqual(model.footOperatorLinks(undefined), false);
 });
 
-test('how it works is kay orienting someone to polis, with the docs inside it', () => {
+test('faq is kay orienting someone to polis, with the docs inside it', () => {
   const h = help.polis;
   assert.ok(h && h.lead && h.els.length >= 4 && h.topics.length >= 1);
   assert.match(h['else'], /href="https:\/\/github\.com\/vdibart\/polis-cli\/blob\/main\/docs\/README\.md"/);
   for (const s of ['gather', 'write', 'message', 'enhance']) {
     assert.ok(h.els.some((e) => e[0].includes('/_/' + s)), s + ' is introduced');
   }
+});
+
+// ⭐ Invite: the follow link for a site polis.pub doesn't host, and why
+// the email fields give way, saying when inviting by email opens again.
+test('invite: the follow link, and when inviting by email opens again', () => {
+    assert.strictEqual(model.followLink('www.Example.com'), 'polis.pub/f/example.com');
+    const now = new Date(2026, 10, 26, 15, 0);   // Thursday 26 November 2026, 15:00 local
+    assert.strictEqual(model.inviteRest('daily', new Date(2026, 10, 27, 9, 5).toISOString(), now),
+        'You’ve sent today’s invitations. Inviting by email opens again tomorrow, 09:05. Your link still works.');
+    assert.strictEqual(model.inviteRest('daily', new Date(2026, 10, 26, 21, 30).toISOString(), now),
+        'You’ve sent today’s invitations. Inviting by email opens again today at 21:30. Your link still works.');
+    assert.strictEqual(model.inviteRest('streak', new Date(2026, 10, 27, 0, 0).toISOString(), now),
+        'You invited people on each of the last two days. Inviting by email opens again on Friday. Your link still works.');
 });

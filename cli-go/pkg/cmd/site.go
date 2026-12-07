@@ -13,6 +13,7 @@ import (
 	"github.com/vdibart/polis-cli/cli-go/pkg/following"
 	"github.com/vdibart/polis-cli/cli-go/pkg/license"
 	"github.com/vdibart/polis-cli/cli-go/pkg/metadata"
+	"github.com/vdibart/polis-cli/cli-go/pkg/ops"
 	"github.com/vdibart/polis-cli/cli-go/pkg/signing"
 	"github.com/vdibart/polis-cli/cli-go/pkg/site"
 	"github.com/vdibart/polis-cli/cli-go/pkg/tag"
@@ -25,7 +26,7 @@ import (
 // surgery on .well-known/polis. These go through the one lossless writer.
 func handleSite(args []string) {
 	if len(args) == 0 {
-		exitError("Usage: polis site set author-name <name> | polis site set avatar [flags] | polis site rewrite-unsigned <path>")
+		exitError("Usage: polis site set author-name <name> | polis site set avatar [flags] | polis site set theme <name> | polis site rewrite-unsigned <path>")
 	}
 	switch args[0] {
 	case "set":
@@ -39,7 +40,7 @@ func handleSite(args []string) {
 
 func handleSiteSet(args []string) {
 	if len(args) == 0 {
-		exitError("Usage: polis site set author-name <name> | polis site set avatar [flags]")
+		exitError("Usage: polis site set author-name <name> | polis site set avatar [flags] | polis site set theme <name>")
 	}
 	dir := getDataDir()
 	if !isPolisSite(dir) {
@@ -127,8 +128,48 @@ func handleSiteSet(args []string) {
 			fmt.Fprintf(os.Stderr, "[!] favicon.svg was not regenerated: %v\n", faviconErr)
 		}
 
+	case "theme":
+		if len(args) != 2 {
+			exitError("Usage: polis site set theme <name>")
+		}
+		handleSiteSetTheme(dir, args[1])
+
 	default:
-		exitError("Unknown site setting: %s (expected author-name or avatar)", args[0])
+		exitError("Unknown site setting: %s (expected author-name, avatar or theme)", args[0])
+	}
+}
+
+// handleSiteSetTheme is `polis site set theme <name>`: the action layer's
+// theme switch (ops.SetTheme), the one /v1/site/theme runs, in-process. It
+// refuses a reserved theme, one the site does not have and one the site's
+// shape cannot draw, naming the themes that may be chosen, and renders the
+// site with the new theme.
+func handleSiteSetTheme(dir, name string) {
+	switched, err := ops.SetTheme(cliContext(), ops.ThemeSite{
+		Site:         storage.At(dir),
+		CLIThemesDir: findCLIThemesDir(),
+		NewRenderer:  func() (ops.SiteRenderer, error) { return newCascadeRenderer(dir) },
+		Emit:         func(action string, fields map[string]any) { logCLIAction(action, fields) },
+		Warn: func(format string, args ...any) {
+			fmt.Fprintf(os.Stderr, "[!] "+format+"\n", args...)
+		},
+	}, name)
+	if err != nil {
+		exitError("Failed to set theme: %v", err)
+	}
+	if jsonOutput {
+		outputJSON(map[string]interface{}{
+			"status":  "success",
+			"command": "site set theme",
+			"data":    map[string]interface{}{"theme": switched.Theme, "rendered": switched.Rendered},
+		})
+		return
+	}
+	fmt.Printf("[✓] theme set to %s\n", switched.Theme)
+	if switched.Rendered {
+		fmt.Println("[✓] site rendered with the new theme")
+	} else {
+		fmt.Println("[i] run 'polis render' to render the site with it")
 	}
 }
 

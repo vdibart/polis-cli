@@ -183,7 +183,7 @@ This is a test comment.`
 	os.WriteFile(pendingPath, []byte(commentContent), 0644)
 
 	// Move to blessed
-	err := MoveComment(storage.At(dataDir), commentID, StatusPending, StatusBlessed)
+	err := MoveComment(storage.At(dataDir), commentID, StatusPending, StatusBlessed, nil)
 	if err != nil {
 		t.Fatalf("MoveComment failed: %v", err)
 	}
@@ -552,12 +552,12 @@ Test comment ` + id
 	}
 
 	// Bless first comment
-	if err := MoveComment(storage.At(dataDir), "comment-a", StatusPending, StatusBlessed); err != nil {
+	if err := MoveComment(storage.At(dataDir), "comment-a", StatusPending, StatusBlessed, nil); err != nil {
 		t.Fatalf("MoveComment failed: %v", err)
 	}
 
 	// Bless second comment
-	if err := MoveComment(storage.At(dataDir), "comment-b", StatusPending, StatusBlessed); err != nil {
+	if err := MoveComment(storage.At(dataDir), "comment-b", StatusPending, StatusBlessed, nil); err != nil {
 		t.Fatalf("MoveComment failed: %v", err)
 	}
 

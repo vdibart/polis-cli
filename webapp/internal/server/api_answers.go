@@ -27,6 +27,35 @@ var (
 	hOut  = apidesc.Out
 )
 
+// webhookAnswer is one webhook subscription as the API shows it.
+var webhookAnswer = hOut(map[string]any{
+	"id": hStr("Its id."), "sentence": hStr("The sentence it follows."), "sink": hStr("webhook."),
+	"target": hStr("The address, without any query string."),
+	"secret": hStr("Its signing secret: present only in add_webhook's answer, once."),
+	"state":  hStr("live, or waiting for the owner."), "created_at": hStr("When."), "created_by": hStr("owner, or the agent's name."),
+})
+
+// projectionAnswer is one website authorised to display this site.
+var projectionAnswer = hOut(map[string]any{
+	"domain": hStr("The website, as an https origin."), "scope": hStr("How much it displays: domain (every post)."),
+	"attestation_id": hStr("The projection record's id."), "attestation_url": hStr("The projection record's URL."),
+	"asserted": hStr("When it was signed."),
+})
+
+// checkProjectionAnswer is what a check of a website found.
+var checkProjectionAnswer = hOut(map[string]any{
+	"domain": hStr("The website checked."), "file": hStr("The URL fetched."),
+	"expected": hStr("The file the website should serve there."), "found": hBool("A confirmation file was there."),
+	"confirmed": hBool("It names this site."), "problem": hStr("Why not, when not."),
+})
+
+// projectionOutcomeAnswer is what authorising or withdrawing a website did.
+var projectionOutcomeAnswer = hOut(map[string]any{
+	"projection": projectionAnswer, "created": hBool("False when it was already authorised."),
+	"registered": hBool("The record reached the discovery service."), "register_error": hStr("Why not, when not."),
+	"withdrawal_url": hStr("The withdrawal issued (removing only)."),
+})
+
 // policyAnswer is the owner's rules as they stand.
 var policyAnswer = hOut(map[string]any{
 	"order":   hStr("How the lists are read: private first."),
@@ -87,6 +116,12 @@ var hostAnswers = map[string]hostAnswer{
 		"status":    hStr("valid, not_found, incomplete or invalid."),
 		"errors":    hArr("Each problem: code, message, path, suggestion. Absent when there are none.", nil),
 		"site_info": hObj("What the site says of itself: site_title, public_key, version, created, active_theme."),
+		"report": hObj("polis validate's report for the site's files: target, form (local), scope, note, checks " +
+			"(each: id, family, outcome passed, failed, warning or not_applicable, detail or reason, findings, examined), " +
+			"totals, and fatal_error when nothing could be checked. Absent when report_unavailable says why."),
+		"report_unavailable": hStr("Why there is no report: the site's files are not on a disk this instance can read."),
+		"explanations":       hObj("For each check in the report: title, what it checks, why it matters, learn (links)."),
+		"families":           hObj("For each family of checks in the report: title and about."),
 	})},
 	"pub.polis.site.register": {output: hOut(map[string]any{
 		"success": hBool("It was registered."), "domain": hStr("The site."), "created_at": hStr("When the service first listed it."),
@@ -105,6 +140,40 @@ var hostAnswers = map[string]hostAnswer{
 		"key_history_epoch": hNum("Its place in the key history."),
 		"following_resign":  hStr("How re-signing the follow list went."), "blessed_resign": hStr("How re-signing the blessed comments went."),
 	})},
+	"pub.polis.site.projections": {output: hOut(map[string]any{
+		"projections":       hArr("The websites authorised to display this site, newest first.", projectionAnswer),
+		"confirmation_path": hStr("Where a website serves its confirmation file."),
+	})},
+	"pub.polis.site.check_projection": {output: checkProjectionAnswer},
+	"pub.polis.site.webhooks": {output: hOut(map[string]any{
+		"webhooks":  hArr("The site's subscriptions, never with a secret.", webhookAnswer),
+		"sentences": hArr("The sentences a subscription may use.", hStr("A sentence.")),
+	})},
+	"pub.polis.site.add_webhook":     {output: hOut(map[string]any{"webhook": webhookAnswer})},
+	"pub.polis.site.confirm_webhook": {output: hOut(map[string]any{"webhook": webhookAnswer})},
+	"pub.polis.site.remove_webhook":  {output: hOut(map[string]any{"removed": hStr("The id removed.")})},
+	"pub.polis.site.ping_webhook": {output: hOut(map[string]any{
+		"queued": hBool("The ping was queued."), "delivered": hNum("Delivered now."),
+		"retrying": hNum("Failed and will be retried."), "given_up": hNum("Failed for good."),
+	})},
+	"pub.polis.site.webhook_attempts": {output: hOut(map[string]any{
+		"attempts": hArr("Newest first.", hOut(map[string]any{
+			"delivery": hStr("The delivery."), "subscription": hStr("Its subscription."), "event": hStr("The event's name."),
+			"event_id": hStr("The event's id."), "at": hStr("When."), "attempt": hNum("Which attempt."),
+			"outcome": hStr("delivered, retrying or given_up."), "status": hNum("The receiver's HTTP status."),
+			"error": hStr("Why, when it failed."), "next_at": hStr("When it is tried again."),
+		})),
+	})},
+	"pub.polis.event.list": {output: hOut(map[string]any{
+		"events": hArr("The site's events after the cursor, oldest first.", hOut(map[string]any{
+			"id": hStr("The event's id."), "event": hStr("post.published, post.updated or post.unpublished."),
+			"site": hStr("The site."), "actor": hStr("Whose act it was."), "at": hStr("When."),
+			"seq": hNum("Its place in the log."), "object": hObj("What it is about: type, url, source, version, title."),
+		})),
+		"cursor": hStr("Ask with since=<this> for what is newer."),
+	})},
+	"pub.polis.site.add_projection":    {output: projectionOutcomeAnswer},
+	"pub.polis.site.remove_projection": {output: projectionOutcomeAnswer},
 	"pub.polis.license.set": {output: hOut(map[string]any{
 		"status":  hStr("success."),
 		"license": hObj("The terms now in force: stated, and when stated profile, content_usage, summary, terms_url, asserted."),
@@ -121,6 +190,7 @@ var hostAnswers = map[string]hostAnswer{
 	"pub.polis.agent.revoke_token":     {status: 204},
 	"pub.polis.agent.list_connections": {output: connectionsAnswer},
 	"pub.polis.agent.disconnect":       {output: connectionsAnswer},
+	"pub.polis.agent.change":           {output: connectionsAnswer},
 	"pub.polis.agent.rosie":            {output: hOut(map[string]any{"rosie": rosieAnswer})},
 	"pub.polis.agent.set_rosie":        {output: hOut(map[string]any{"status": hStr("success."), "rosie": rosieAnswer})},
 

@@ -63,6 +63,9 @@ var queryOperation = apidesc.Operation{
 		"for all, the widest window, 30 days (the owner's own content is not cut by it). Add " +
 		"new_for=gather (or write, message) to mark each item new or not against what the owner has seen " +
 		"there, and only_new=1 to keep only the new ones; it needs the read scope and clears nothing. " +
+		"For all posts from all polis, add per_site=1 for one post per site (its newest) and how many more it has among the latest 100. " +
+		"For profiles, add latest=site for each site's latest post as that site itself says it (the site " +
+		"is asked, and its answer kept for a while); it needs the read scope. " +
 		"Settings and site facts are not PQL; they have their own operations.",
 	Auth: apidesc.AuthPublicOrOwner, Scope: apidesc.ScopeRead,
 	Output: apidesc.Out(map[string]any{
@@ -80,6 +83,8 @@ var queryOperation = apidesc.Operation{
 		"counts":   "Optional: PQL types to count with the same sentence, comma-separated (posts,comments).",
 		"new_for":  "Optional: gather, write or message; marks each item new or not against what the owner has seen there.",
 		"only_new": "Optional: 1 keeps only the new items (with new_for).",
+		"latest":   "Optional: site, for profiles: each site's latest post as that site itself says it (needs read).",
+		"per_site": "Optional: 1, for all posts from all polis: one card per site, its newest post, with more_from_site (how many more of its posts are among the latest 100).",
 		"time":     "Optional: 1h, 24h, 2d, 7d, 30d or all; how far back the network's items go. Default and all: 30 days.",
 		"search":   "Optional: words the items' title or excerpt must hold.",
 		"limit":    "Optional: how many items per page.",
@@ -143,6 +148,11 @@ func (h *handlers) handleQuery(w http.ResponseWriter, r *http.Request, site stor
 	// seen time is the owner's own state, so it needs at least read.
 	newFor := rest.Get("new_for")
 	if newFor != "" {
+		add(apidesc.ScopeRead)
+	}
+	// latest=site asks each listed site for its latest post: the owner's
+	// server fetching on the owner's behalf, so it needs at least read.
+	if rest.Get("latest") != "" {
 		add(apidesc.ScopeRead)
 	}
 	// The owner's full token covers everything, so when it's needed it is

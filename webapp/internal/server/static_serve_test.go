@@ -401,3 +401,23 @@ func TestDataDirStorage_StreamJS_Cached(t *testing.T) {
 		t.Errorf("expected Cache-Control: no-cache, got %q", cc)
 	}
 }
+
+// A self-hosted site's files revalidate the same way polis.pub's do: the same
+// handler, so a projection reading a self-hosted site gets an ETag and a 304.
+func TestDataDirStorage_ConditionalReadAnswers304(t *testing.T) {
+	dir := newStaticServeTestDir(t)
+	st := NewDataDirStorage(storage.At(dir))
+	w := httptest.NewRecorder()
+	serve.ServeTenantPublic(w, httptest.NewRequest(http.MethodGet, "/posts/2026/02/post.html", nil), st, "", nil)
+	tag := w.Header().Get("ETag")
+	if tag == "" {
+		t.Fatal("no ETag on a self-hosted post")
+	}
+	req := httptest.NewRequest(http.MethodGet, "/posts/2026/02/post.html", nil)
+	req.Header.Set("If-None-Match", tag)
+	w2 := httptest.NewRecorder()
+	serve.ServeTenantPublic(w2, req, st, "", nil)
+	if w2.Code != http.StatusNotModified {
+		t.Errorf("conditional read = %d, want 304", w2.Code)
+	}
+}

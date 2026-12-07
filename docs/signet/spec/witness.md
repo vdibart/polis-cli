@@ -6,6 +6,8 @@
 
 **Lives in:** discovery-service responses · `.well-known/polis` → `witnesses` (content) · `public_key_history[].witnesses` (rotations)
 
+> **Scope note.** The discovery service is not in the public repository, so the files this page names under `discovery-service/` cannot be opened here. This spec states the bytes they pin, and the Go verifier (`cli-go/pkg/discovery/witness.go`) is public.
+
 ---
 
 ## 1 What a witness is

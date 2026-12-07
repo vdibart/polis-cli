@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bufio"
+	"context"
 	"flag"
 	"fmt"
 	"github.com/vdibart/polis-cli/cli-go/pkg/storage"
@@ -11,13 +12,20 @@ import (
 
 	"github.com/vdibart/polis-cli/cli-go/pkg/discovery"
 	"github.com/vdibart/polis-cli/cli-go/pkg/following"
+	"github.com/vdibart/polis-cli/cli-go/pkg/projection"
 	"github.com/vdibart/polis-cli/cli-go/pkg/site"
 	"github.com/vdibart/polis-cli/cli-go/pkg/stream"
 	polisurl "github.com/vdibart/polis-cli/cli-go/pkg/url"
 )
 
+// allowDisplayFlag registers a domain even though it is the display website of
+// another polis site: the explicit answer a script gives in place of the
+// question register asks a person.
+const allowDisplayFlag = "allow-display-website"
+
 func handleRegister(args []string) {
 	fs := flag.NewFlagSet("register", flag.ExitOnError)
+	allowDisplay := fs.Bool(allowDisplayFlag, false, "Register even if the domain is the display website of another polis site")
 	_ = fs.Parse(args) // ExitOnError: a bad flag exits, so Parse never returns an error
 
 	dir := getDataDir()
@@ -48,13 +56,52 @@ func handleRegister(args []string) {
 		exitError("Failed to load private key: %v", err)
 	}
 
+	// A display website is not a polis site: registering one lists the person
+	// twice. Ask before going on (warn, never refuse).
+	display := projection.DisplayedBy(context.Background(), nil, discoveryURL, domain)
+	proceed, err := confirmRegisterDespiteDisplay(domain, display, *allowDisplay, isInteractive(), os.Stdin, os.Stderr)
+	if err != nil {
+		exitError("%v", err)
+	}
+	if !proceed {
+		fmt.Println("[i] Registration cancelled. Nothing was registered.")
+		return
+	}
+
 	client := discovery.NewClient(discoveryURL)
 
 	// Register the site
-	handleSiteRegister(client, dir, domain, privKey)
+	handleSiteRegister(client, dir, domain, privKey, &display)
 }
 
-func handleSiteRegister(client *discovery.Client, dir, domain string, privKey []byte) {
+// confirmRegisterDespiteDisplay decides whether register goes ahead after the
+// display check. Nothing found, or a check that could not run (said on out):
+// yes. The domain displays another polis site: the warning is said, and then
+// only --allow-display-website, or a typed "yes" at a terminal, goes ahead.
+// Under --json or without a terminal there is no one to ask, so without the
+// flag it refuses: choosing an output format is not consent.
+func confirmRegisterDespiteDisplay(domain string, c projection.OverlapCheck, allow, interactive bool, in io.Reader, out io.Writer) (bool, error) {
+	if c.Warning == "" {
+		if c.Problem != "" {
+			fmt.Fprintf(out, "[!] %s\n", c.Problem)
+		}
+		return true, nil
+	}
+	fmt.Fprintf(out, "[!] %s\n", c.Warning)
+	if allow {
+		fmt.Fprintf(out, "[i] --%s given: registering %s anyway.\n", allowDisplayFlag, domain)
+		return true, nil
+	}
+	if jsonOutput || !interactive {
+		return false, fmt.Errorf("%s is the display website of %s, so it was not registered. To register it anyway, run polis register --%s",
+			domain, strings.Join(c.Domains, ", "), allowDisplayFlag)
+	}
+	fmt.Fprintf(out, "Register %s as a polis site anyway? (type 'yes' to confirm) ", domain)
+	line, _ := bufio.NewReader(in).ReadString('\n')
+	return strings.TrimSpace(line) == "yes", nil
+}
+
+func handleSiteRegister(client *discovery.Client, dir, domain string, privKey []byte, display *projection.OverlapCheck) {
 	// Get author_name from .well-known/polis (email is private, not sent to DS)
 	var authorName string
 	if wk, err := site.LoadWellKnown(storage.At(dir)); err == nil {
@@ -104,6 +151,7 @@ func handleSiteRegister(client *discovery.Client, dir, domain string, privKey []
 			"created_at":         result.CreatedAt,
 			"registry_url":       result.RegistryURL,
 			"reconciled_follows": reconciledFollows,
+			"display_check":      display,
 		})
 	} else {
 		fmt.Printf("Site registered: %s\n", domain)

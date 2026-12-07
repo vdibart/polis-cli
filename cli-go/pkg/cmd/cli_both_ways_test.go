@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"github.com/vdibart/polis-cli/cli-go/pkg/dispatch"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -148,6 +149,15 @@ func copyTree(t *testing.T, src, dst string) {
 }
 
 // apiEngine is the action layer as /v1 dispatches it, over the site at dir.
+// hostDispatch is what a /v1 host records each write with: the site's own
+// event log and its subscriptions (no sinks here, so nothing is sent).
+func hostDispatch(s storage.Site, base string) func(context.Context, ops.Written) {
+	d := &dispatch.Dispatcher{Site: s, BaseURL: base, Queue: &dispatch.FileQueue{Site: s}}
+	return func(ctx context.Context, w ops.Written) {
+		dispatch.RecordWrite(ctx, d, w.Type, w.Action, w.Path, w.Title, w.Version, w.Previous(), nil)
+	}
+}
+
 func apiEngine(t *testing.T, dir, base, dsURL string) *ops.Engine {
 	t.Helper()
 	s := storage.At(dir)
@@ -157,7 +167,7 @@ func apiEngine(t *testing.T, dir, base, dsURL string) *ops.Engine {
 	after := ops.NewAfterWrite(ops.AfterWriteConfig{Site: s, NewRenderer: func() (ops.SiteRenderer, error) {
 		t.Setenv("POLIS_BASE_URL", base)
 		return newCascadeRenderer(dir)
-	}})
+	}, Dispatch: hostDispatch(s, base)})
 	e, err := ops.NewEngine(ops.EngineConfig{Resolver: resolve.New(s, bundles), Bundles: bundles, PrivateKey: priv, PublicKey: pub,
 		BaseURL: base, DiscoveryURL: dsURL, AfterWrite: after.Apply, AllowPrivateDMRecipients: true})
 	if err != nil {
@@ -169,6 +179,7 @@ func apiEngine(t *testing.T, dir, base, dsURL string) *ops.Engine {
 // What differs between two runs by the clock alone: timestamps, and the
 // hashes and signatures over bytes that contain one.
 var clockBound = []*regexp.Regexp{
+	regexp.MustCompile(`(evt|dlv)_[0-9a-f]{24}`), // an event's or delivery's random id
 	regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)`),
 	regexp.MustCompile(`sha256:[0-9a-f]{64}`),
 	regexp.MustCompile(`(?m)^signature: .*$`),
@@ -430,8 +441,10 @@ func TestPolisCommentSignWritesAndSendsTheCommentTheAPIDoes(t *testing.T) {
 	if _, asked := reg.Metadata["beseech"]; asked {
 		t.Errorf("registration carries beseech=%v; the blessing request must be sent", reg.Metadata["beseech"])
 	}
-	if reg.Metadata["in_reply_to"] != post {
-		t.Errorf("registration replies to %v, want %s", reg.Metadata["in_reply_to"], post)
+	// ⛔ A comment points only at the signed source: the page address it was
+	// given becomes the source.
+	if want := "https://bob.example/content/pub.polis.core/post/20260101/hello.md"; reg.Metadata["in_reply_to"] != want {
+		t.Errorf("registration replies to %v, want %s", reg.Metadata["in_reply_to"], want)
 	}
 	published := filepath.Join(cliDir, "content", "pub.polis.core", "comment")
 	var found bool

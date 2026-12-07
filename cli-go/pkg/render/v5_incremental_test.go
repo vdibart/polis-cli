@@ -168,6 +168,12 @@ func TestV5IncrementalFallsBackToAFullRender(t *testing.T) {
 		"another theme":  func(t *testing.T, dir string) { _ = bundle.SetActiveThemeName(storage.At(dir), "vice") },
 		"a missing page": func(t *testing.T, dir string) { _ = os.Remove(filepath.Join(dir, "posts/20260319/p20260319.html")) },
 		"no home page":   func(t *testing.T, dir string) { _ = os.Remove(filepath.Join(dir, "index.html")) },
+		// A deploy that changed the shape's templates without its version.
+		"a changed shape file": func(t *testing.T, dir string) {
+			p := filepath.Join(dir, ".polis/bundles/pub.polis.core/shapes/v5/person.html")
+			b, _ := os.ReadFile(p)
+			_ = os.WriteFile(p, append(b, []byte("<!-- changed -->\n")...), 0o644)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, _ := incrementalSite(t, 20)

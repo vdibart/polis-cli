@@ -106,7 +106,7 @@ func TestActivityAboutMeEventsLinkToTheirV5Places(t *testing.T) {
 	post := me + "/posts/20261110/hello.md"
 	mine := me + "/comments/20260304/david-hello-world-20260304.md"
 	seedNotifications(t, s,
-		`{"id":"f1","rule_id":"new-follower","actor":"ridenhour.polis.pub","link":"/_/social/followers","created_at":"2026-11-01T10:00:00Z","event_ids":[1]}`,
+		`{"id":"f1","rule_id":"new-follower","actor":"dana.polis.pub","link":"/_/social/followers","created_at":"2026-11-01T10:00:00Z","event_ids":[1]}`,
 		`{"id":"f2","rule_id":"lost-follower","actor":"gone.example","link":"/_/social/followers","created_at":"2026-11-02T10:00:00Z","event_ids":[2]}`,
 		// The form seen on a live site: no payload, the comment only in the id.
 		`{"id":"blessing-granted:`+mine+`","rule_id":"blessing-granted","actor":"david.polis.pub","link":"/_/comments?filter=blessed","created_at":"2026-11-03T10:00:00Z","event_ids":[3]}`,
@@ -128,7 +128,7 @@ func TestActivityAboutMeEventsLinkToTheirV5Places(t *testing.T) {
 		got[fmt.Sprint(it["id"])] = it["link"]
 	}
 	for id, want := range map[string]string{
-		"f1":                       "https://ridenhour.polis.pub",
+		"f1":                       "https://dana.polis.pub",
 		"f2":                       "https://gone.example",
 		"blessing-granted:" + mine: me + "/comments/20260304/david-hello-world-20260304.html",
 		"b2":                       "https://" + extractDomainFromURL(me) + "/comments/20261104/mine.html",

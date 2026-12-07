@@ -46,7 +46,7 @@ func TestSyncBlessedComments_TrustsDSAutobless(t *testing.T) {
 	server := newStreamServer(t, "bob.com", []discovery.StreamEvent{autoblessNoAttestation})
 	defer server.Close()
 
-	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server))
+	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server), nil)
 	if err != nil {
 		t.Fatalf("SyncBlessedComments: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestSyncBlessedComments_PartialOverlapAcrossPosts(t *testing.T) {
 	})
 	defer server.Close()
 
-	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server))
+	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server), nil)
 	if err != nil {
 		t.Fatalf("SyncBlessedComments: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestSyncBlessedComments_MalformedRecord_Tolerated(t *testing.T) {
 	})
 	defer server.Close()
 
-	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server))
+	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server), nil)
 	if err != nil {
 		t.Fatalf("SyncBlessedComments shouldn't fail on malformed record: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestSyncBlessedComments_PaginatesStream(t *testing.T) {
 	}))
 	defer server.Close()
 
-	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server))
+	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server), nil)
 	if err != nil {
 		t.Fatalf("SyncBlessedComments: %v", err)
 	}

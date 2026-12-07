@@ -1746,6 +1746,55 @@ func (c *Client) StreamQuery(since string, limit int, typeFilter string, actorFi
 	return &result, nil
 }
 
+// StreamQueryNewest reads the latest events of the given types, newest first:
+// the discovery service's order=newest. before is the previous page's cursor
+// ("" for the first page); the response's Cursor pages further back. Every
+// site's sync reads oldest first (StreamQuery); this is for showing what
+// happened most recently across polis.
+func (c *Client) StreamQueryNewest(types []string, before string, limit int) (*StreamQueryResponse, error) {
+	params := url.Values{}
+	params.Set("order", "newest")
+	if before != "" {
+		params.Set("before", before)
+	}
+	if limit > 0 {
+		params.Set("limit", strconv.Itoa(limit))
+	}
+	if len(types) > 0 {
+		params.Set("type", strings.Join(types, ","))
+	}
+	httpReq, err := http.NewRequest("GET", c.BaseURL+"/v1/stream?"+params.Encode(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	if err := c.addAuthHeaders(httpReq); err != nil {
+		return nil, err
+	}
+	resp, err := c.doWithTiming(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxDSResponseSize))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("stream query failed with status %d: %s", resp.StatusCode, string(respBody))
+	}
+	var result StreamQueryResponse
+	if err := json.Unmarshal(respBody, &result); err != nil {
+		return nil, fmt.Errorf("failed to parse response: %w", err)
+	}
+	if len(result.Events) > maxDSResponseRecords {
+		return nil, fmt.Errorf("DS response exceeds record limit: %d > %d", len(result.Events), maxDSResponseRecords)
+	}
+	if err := c.verifyResponse(respBody, result.DSSignature, result.DSKeyID); err != nil {
+		return nil, fmt.Errorf("stream query: %w", err)
+	}
+	return &result, nil
+}
+
 // StreamQueryInvolved queries events where the domain is involved as either
 // target or source (OR). Replaces separate target + source queries.
 func (c *Client) StreamQueryInvolved(since string, limit int, domain string) (*StreamQueryResponse, error) {

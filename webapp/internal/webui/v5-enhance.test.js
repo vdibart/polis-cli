@@ -93,6 +93,18 @@ test('Randomise picks from what each choice token allows, and leaves the scheme 
     assert.ok(['Inter', 'Lora'].includes(t['font-content']));
 });
 
+test('Randomise leaves an owner\'s action colours alone (they are choice-or-colour, set only through an agent)', () => {
+    const contract = {
+        tokens: [
+            { name: 'texture', kind: 'choice', allowed: ['none', 'grain'] },
+            { name: 'action', kind: 'choice or colour', allowed: ['site'] },
+            { name: 'action-ink', kind: 'choice or colour', allowed: ['ink'] },
+        ],
+    };
+    const t = e.randomTokens(contract, () => 0.3);
+    assert.ok(!('action' in t) && !('action-ink' in t));
+});
+
 test('the avatar\'s Randomise gives a whole avatar in colours', () => {
     const a = e.randomAvatar(() => 0.42);
     for (const k of ['bg', 'fg', 'border', 'pattern_color']) assert.match(a[k], /^#[0-9a-f]{6}$/, k);
@@ -170,4 +182,55 @@ test('Make a token offers the description\'s scopes an agent may hold, in its wo
     ]);
     assert.deepStrictEqual(e.tokenScopes({}), [], 'an older description offers nothing rather than a guess');
     assert.deepStrictEqual(e.tokenScopes(undefined), []);
+});
+
+test('your own website and its webhooks are drawn where the site offers them (spec 2.4)', () => {
+    const with_ = { caps: POLIS_PUB, paths: { '/v1/site/projections': {}, '/v1/site/webhooks': {} } };
+    assert.deepStrictEqual(e.rows(with_).site.slice(-2), ['projection', 'webhooks']);
+    assert.ok(!e.rows({ caps: LAPTOP, paths: {} }).site.includes('projection'));
+    assert.strictEqual(e.projectionLine([]), 'None yet');
+    assert.strictEqual(e.projectionLine([{ domain: 'https://vdibart.com', asserted: '2026-12-01T00:00:00Z' }], () => '1 Dec'), 'vdibart.com · yours since 1 Dec');
+    assert.deepStrictEqual(e.hookLine({ sentence: 'all posts from me', target: 'https://vdibart.com/polis-webhook', state: 'live' }),
+        { to: 'vdibart.com/polis-webhook', when: 'when you post', state: 'live', waiting: false });
+    const waiting = e.hookLine({ sentence: 'all posts from me', target: 'https://api.vercel.com/x', state: 'waiting', created_by: 'Claude' });
+    assert.ok(waiting.waiting && waiting.state === 'waiting for you · added by Claude');
+    assert.deepStrictEqual(JSON.parse(e.projectionFile('https://vdibart.polis.pub/')), { v: 'pub.polis.projection.v1', sources: ['https://vdibart.polis.pub'] });
+});
+
+test('adding your own website says when its domain is also a registered polis site, or that this could not be checked', () => {
+    assert.deepStrictEqual(e.projectionWarnings(null), []);
+    assert.deepStrictEqual(e.projectionWarnings({ confirmed: true, site_check: { ran: true } }), []);
+    assert.deepStrictEqual(e.projectionWarnings({ site_check: { ran: true, warning: 'www.x.com is also registered' } }), ['www.x.com is also registered']);
+    assert.deepStrictEqual(e.projectionWarnings({ site_check: { ran: false, problem: 'Could not check' } }), ['Could not check']);
+    assert.deepStrictEqual(e.projectionWarnings({ created: true, warnings: ['run polis unregister'], site_check: { warning: 'run polis unregister' } }), ['run polis unregister']);
+});
+
+// The steps an agent hands the owner (how_do_i agent.grant) name the buttons
+// beside a connection; they must be the buttons enhance › Agents draws.
+test('how_do_i agent.grant names the Change and Disconnect buttons the Agents rows draw', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const manual = fs.readFileSync(path.join(__dirname, '../../../cli-go/pkg/apidesc/manual.go'), 'utf8');
+  const enhance = fs.readFileSync(path.join(__dirname, 'www/v5/enhance.js'), 'utf8');
+  const step = manual.match(/"To change or end one: [^"]*"/);
+  assert.ok(step, 'manual.go has the change-or-end step');
+  for (const label of ['Change', 'Disconnect']) {
+    assert.ok(step[0].includes('press ' + label) || step[0].includes(' or ' + label), 'the step names ' + label);
+  }
+  assert.match(enhance, /data-do="change-conn"[^>]*type="button">Change<\/button>/, 'a connection row has a Change button');
+  assert.match(enhance, /data-do="disconnect"[^>]*type="button">Disconnect<\/button>/, 'a connection row has a Disconnect button');
+  assert.match(enhance, /api\.post\('\/v1\/agents\/connections\/change'/, 'Change posts to agent.change');
+});
+
+test('the permissions to tick are grouped by what they let an agent do, and none is left out', () => {
+    const names = ['read', 'publish', 'policy:write', 'status', 'integrations', 'someday'];
+    const g = e.scopeGroups(names.map((name) => ({ name, sentence: name })));
+    assert.deepStrictEqual(g.map((x) => [x.title, x.scopes.map((s) => s.name)]), [
+        ['See', ['read', 'status']],
+        ['Act as you', ['publish']],
+        ['Change your site', ['integrations', 'policy:write']],
+        ['More', ['someday']],
+    ]);
+    assert.deepStrictEqual(e.scopeGroups([]), []);
+    assert.deepStrictEqual(e.scopeShort(['read', 'render', 'appearance', 'someday']), ['reads your site', 'appearance', 'someday'], 'render is appearance, said once');
 });

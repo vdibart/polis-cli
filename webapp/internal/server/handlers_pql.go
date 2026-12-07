@@ -292,7 +292,7 @@ const pqlDefaultWindow = "30d"
 // copyTransportParams threads transport-only params (not part of the PQL
 // grammar) from the inbound request onto the delegated query.
 func copyTransportParams(src, dst url.Values) {
-	for _, k := range []string{"cursor", "time", "surface", "limit", "order", "search", "before_url", "after_url"} {
+	for _, k := range []string{"cursor", "time", "surface", "limit", "order", "search", "before_url", "after_url", "latest", "per_site"} {
 		if val := src.Get(k); val != "" {
 			dst.Set(k, val)
 		}
@@ -335,6 +335,9 @@ type pqlPage struct {
 func (s *Server) runPQL(r *http.Request, filter *pql.Filter, transport url.Values) (pqlPage, int, []byte, http.Header) {
 	if aboutMe(filter) {
 		return s.activityAboutMe(transport)
+	}
+	if latestAcrossPolis(filter, transport) {
+		return s.allPolisLatest(r, filter, transport)
 	}
 	if filter.Relation == "on" {
 		return s.commentsOnPost(r, filter, transport)

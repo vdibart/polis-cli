@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	versionhist "github.com/vdibart/polis-cli/cli-go/pkg/version"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/vdibart/polis-cli/cli-go/pkg/bundle"
 	"github.com/vdibart/polis-cli/cli-go/pkg/license"
 	"github.com/vdibart/polis-cli/cli-go/pkg/metadata"
+	"github.com/vdibart/polis-cli/cli-go/pkg/publish"
 
 	"github.com/vdibart/polis-cli/cli-go/pkg/storage"
 )
@@ -378,16 +380,23 @@ func markdownEntries(d *siteDirs, entryType, dir string, withReply bool) ([]meta
 			version = hashBody(body)
 		}
 
+		// The frontmatter holds the title YAML-escaped; the index holds the
+		// title itself, as the publish path writes it.
 		entry := metadata.IndexEntry{
 			Type:           entryType,
 			Path:           key,
-			Title:          fm["title"],
+			Title:          publish.UnquoteYAMLString(fm["title"]),
 			Published:      published,
 			CurrentVersion: version,
 			License:        license.ParseBlock(content),
 		}
 		if withReply {
 			entry.InReplyTo = parseInReplyTo(content)
+		}
+		if entryType == "post" {
+			// A moved post's earlier paths, from its own version history (the
+			// durable record; the index is a projection of it).
+			entry.Previous = versionhist.MovedFrom(d.site, key)
 		}
 		entries = append(entries, entry)
 	})

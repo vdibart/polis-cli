@@ -33,7 +33,7 @@ func TestTheOwnerOnlyActionsAreOwnerOnlyOperations(t *testing.T) {
 	}
 	sort.Strings(ids)
 	want := []string{
-		"agent.disconnect", "agent.list_connections", "agent.list_tokens", "agent.make_token",
+		"agent.change", "agent.disconnect", "agent.list_connections", "agent.list_tokens", "agent.make_token",
 		"agent.revoke_token", "agent.rosie", "agent.set_rosie",
 		"dm.change_password", "dm.keyring", "dm.new_key", "dm.rewrap_earlier", "dm.set_password",
 		"license.set", "site.download", "site.reset_policy", "site.rotate_key", "site.set_policy",

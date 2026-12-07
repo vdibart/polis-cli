@@ -24,7 +24,7 @@ import (
 //	A site's settings, agents and messages, under /v1/{area}:
 //	  GET    /v1/{area}[/{noun}…]                read
 //	  POST   /v1/{area}[/{noun}…]                change
-//	  where {area} is site, agents, messages, query or seen, and nouns are kebab-case.
+//	  where {area} is site, agents, messages, query, seen or events, and nouns are kebab-case.
 var pathRules = []struct {
 	methods string
 	re      *regexp.Regexp
@@ -34,7 +34,7 @@ var pathRules = []struct {
 	{"POST", regexp.MustCompile(`^/v1/content/[a-z]+/actions/([a-z_]+)$`)},
 	{"GET", regexp.MustCompile(`^/v1/content/[a-z]+/[a-z]+$`)},
 	{"GET POST", regexp.MustCompile(`^/v1/(site|agents|messages)(/[a-z]+(-[a-z]+)*)*$`)},
-	{"GET POST", regexp.MustCompile(`^/v1/(query|seen)$`)},
+	{"GET POST", regexp.MustCompile(`^/v1/(query|seen|events)$`)},
 }
 
 func TestEveryAPIPathFollowsThePathRule(t *testing.T) {

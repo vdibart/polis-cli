@@ -4,8 +4,8 @@ import "strings"
 
 // Text is the one friendly description of Rosie (epic 11 D11).
 //
-// ⛔ ONE SOURCE. `polis init` prints Plain(); Settings → Rosie renders the same
-// fields, served by the web app's settings API. Two copies would drift, and the
+// ⛔ ONE SOURCE. `polis init` prints Plain(); the site's Rosie settings
+// (GET /v1/agents/rosie) serve the same fields. Two copies would drift, and the
 // promise "you were told what the switch controls" rests on what was shown.
 //
 // ⛔ NEVER THE WORDS grant, disclosure OR attribution. A person switching a

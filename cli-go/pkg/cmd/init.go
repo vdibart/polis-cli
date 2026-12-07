@@ -32,7 +32,7 @@ func handleInit(args []string) {
 	}
 
 	// SIGNET epic 11 D11: Rosie, asked the same way — only when a person is
-	// there, nothing pre-selected, in the words Settings → Rosie shows. A
+	// there, nothing pre-selected, in the words the site's Rosie settings serve. A
 	// non-interactive init states nothing about her.
 	askedRosie, rosieOn := false, false
 	if !jsonOutput && isInteractive() {

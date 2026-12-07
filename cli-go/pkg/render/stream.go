@@ -409,6 +409,7 @@ func (r *PageRenderer) populateSiblingBodies(siblings []template.PostData, cache
 //	  own-handle scope         — buildPostTitleRedundancy (reads markdown body)
 //	  cross-tenant scope       — handleStreamItems inline (uses cached excerpt)
 //	/api/feed/grouped          — handleFeedGrouped inline (uses cached excerpt)
+//	"all posts from all polis" — allPolisLatest (webapp, pql_all_polis.go; fetched excerpt)
 //
 // Surfaces that should consume the flag (renderer-side):
 //

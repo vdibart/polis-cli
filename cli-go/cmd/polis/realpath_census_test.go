@@ -29,18 +29,19 @@ var realPathCalls = map[string]struct {
 	n      int
 	reason string
 }{
-	"cli-go/pkg/atomicfile/store.go":      {1, "temp-and-rename on the same directory as the target, because POSIX rename is atomic only within one filesystem"},
-	"cli-go/pkg/signing/rewrite.go":       {1, "names the real path of a refused rewrite in its message, as the message always did; the key otherwise"},
-	"cli-go/pkg/site/init.go":             {2, "the directory skeleton, with the 0700-under-.polis split, and the real path an identity refusal names"},
-	"cli-go/pkg/site/validate.go":         {1, "polis validate asks whether the site root exists and is a directory, a question only a filesystem can answer; the root errors name the directory"},
-	"cli-go/pkg/site/wellknown.go":        {4, "naming the site root when .well-known/polis is missing; an empty legacy .polis/content directory still needs migrating, which a listing cannot see; the legacy-bundles migration MOVES directories, and the interface has no rename"},
-	"cli-go/pkg/index/contributors.go":    {2, "the walk counts directory entries it could not read, which a store without a filesystem has none of"},
-	"cli-go/pkg/index/rebuild.go":         {1, "creates the comment type's directory up front, so a rebuild leaves the tree it always did"},
-	"cli-go/pkg/agent/projection.go":      {1, "remove-if-empty: os.Remove on a directory fails while siblings remain, and that failure is the logic"},
-	"cli-go/pkg/render/stream_publish.go": {1, "remove-if-empty of a date directory, the same logic"},
-	"cli-go/pkg/theme/loader.go":          {1, "an EMPTY legacy theme directory still means the tenant needs migrating, which a listing cannot see"},
-	"cli-go/pkg/stream/store.go":          {2, "migrates a state file to its current name with a rename, which the interface does not have"},
-	"cli-go/pkg/feed/cache.go":            {1, "streams the cache through a file handle; a store with no filesystem takes the whole value in one Put"},
+	"cli-go/pkg/atomicfile/store.go":          {1, "temp-and-rename on the same directory as the target, because POSIX rename is atomic only within one filesystem"},
+	"cli-go/pkg/signing/rewrite.go":           {1, "names the real path of a refused rewrite in its message, as the message always did; the key otherwise"},
+	"cli-go/pkg/site/init.go":                 {2, "the directory skeleton, with the 0700-under-.polis split, and the real path an identity refusal names"},
+	"cli-go/pkg/site/validate.go":             {1, "polis validate asks whether the site root exists and is a directory, a question only a filesystem can answer; the root errors name the directory"},
+	"cli-go/pkg/site/wellknown.go":            {4, "naming the site root when .well-known/polis is missing; an empty legacy .polis/content directory still needs migrating, which a listing cannot see; the legacy-bundles migration MOVES directories, and the interface has no rename"},
+	"cli-go/pkg/index/contributors.go":        {2, "the walk counts directory entries it could not read, which a store without a filesystem has none of"},
+	"cli-go/pkg/index/rebuild.go":             {1, "creates the comment type's directory up front, so a rebuild leaves the tree it always did"},
+	"cli-go/pkg/agent/projection.go":          {1, "remove-if-empty: os.Remove on a directory fails while siblings remain, and that failure is the logic"},
+	"cli-go/pkg/render/stream_publish.go":     {1, "remove-if-empty of a date directory, the same logic"},
+	"cli-go/pkg/theme/loader.go":              {1, "an EMPTY legacy theme directory still means the tenant needs migrating, which a listing cannot see"},
+	"cli-go/pkg/stream/store.go":              {2, "migrates a state file to its current name with a rename, which the interface does not have"},
+	"cli-go/pkg/feed/cache.go":                {1, "streams the cache through a file handle; a store with no filesystem takes the whole value in one Put"},
+	"webapp/internal/server/site_validate.go": {1, "polis validate's local form reads the site's directory, as the CLI does on the owner's machine; a store with no filesystem gets no local report and is told why"},
 }
 
 var realPathCall = regexp.MustCompile(`\.RealPath\(`)

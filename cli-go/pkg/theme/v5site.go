@@ -38,7 +38,7 @@ import (
 // V5ContractVersion is the token contract's version. It moves when a token is
 // added, removed or changes meaning, so an agent can tell the vocabulary it
 // learned from theme.tokens is still the one the site speaks.
-const V5ContractVersion = "1"
+const V5ContractVersion = "2"
 
 // SiteTokensKey is the site's own token values.
 const SiteTokensKey = "site/v5.json" //nolint:gosec // G101: a file path for design tokens (colours, fonts), not a credential

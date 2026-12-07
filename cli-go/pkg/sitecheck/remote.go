@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 
@@ -64,6 +65,13 @@ type Remote struct {
 	// witness unchecked, never failed.
 	DSKeys DSKeyLookup
 
+	// DSRecords is where the published key history is compared with a
+	// discovery service's own record of the domain's keys. NewRemote asks the
+	// services the site's witness set names, over HTTPS; NewRemoteWithClient
+	// asks through its client. A test replaces it; nil skips the comparison and
+	// the report says so.
+	DSRecords DSRecordLookup
+
 	// bodies remembers every artifact fetched, so the index pass and the content
 	// passes over one site fetch each artifact once (SIGNET epic 44).
 	bodies map[string]fetched
@@ -72,12 +80,38 @@ type Remote struct {
 	// to served from the cache. Exported so a test can assert the caching is
 	// real rather than assumed.
 	KeyFetches int
+
+	// SiteOnly makes RunSite a check of the SITE, not of every item on it: the
+	// per-item passes (posts, comments, attestations, tags and their witnesses)
+	// are reported not applicable, with the reason, instead of run. A caller
+	// that checks items one at a time (validate.polis.pub) sets it; `polis
+	// validate <site>` does not, and checks them all.
+	SiteOnly bool
 }
+
+// siteOnlyReason is what each skipped per-item check says in a SiteOnly run.
+const siteOnlyReason = "a site-level check does not examine each item: validate a post, comment or attestation at its own address"
+
+// siteOnlyChecks are the per-item checks a SiteOnly run leaves out.
+var siteOnlyChecks = []string{"content.posts", "content.comments", "content.attestations", "content.tags", "content.witnesses"}
 
 // NewRemote builds a fetcher for remote validation.
 func NewRemote() *Remote {
+	return newRemote(remote.NewClient(), NewDSKeyLookup(nil, ""), NewDSRecordLookup(nil, ""))
+}
+
+// NewRemoteWithClient builds a fetcher whose every request, the discovery
+// services' keys for witness checks and their records of a site's key history
+// included, goes through hc. A server that
+// validates addresses a stranger chose passes a guarded client
+// (pkg/netguard), so no check can be pointed at the server's own network.
+func NewRemoteWithClient(hc *http.Client) *Remote {
+	return newRemote(remote.NewClientWithHTTP(hc), NewDSKeyLookup(hc, ""), NewDSRecordLookup(hc, ""))
+}
+
+func newRemote(c *remote.Client, dsKeys DSKeyLookup, dsRecords DSRecordLookup) *Remote {
 	return &Remote{
-		client:       remote.NewClient(),
+		client:       c,
 		keyCache:     map[string][]byte{},
 		keyErrs:      map[string]error{},
 		chains:       map[string]*site.KeyHistoryBlock{},
@@ -85,7 +119,8 @@ func NewRemote() *Remote {
 		pointers:     map[string]string{},
 		witnessFiles: map[string]*site.WitnessFile{},
 		witnessNotes: map[string]string{},
-		DSKeys:       NewDSKeyLookup(nil, ""),
+		DSKeys:       dsKeys,
+		DSRecords:    dsRecords,
 	}
 }
 
@@ -166,11 +201,17 @@ func remoteResolvingChain(base string, wkBody []byte, publicKey string) (*site.K
 // it. Report.Note carries that caveat so the answer cannot be read as a
 // site-level claim.
 func (rr *Remote) RunArtifact(contentURL string) *Report {
+	// A page (a post's /posts/…/slug.html) is checked as the signed source it
+	// was rendered from, found through the site's own bundle.
+	contentURL, resolved := rr.SourceFor(contentURL)
 	r := &Report{
 		Target: contentURL,
 		Form:   FormRemote,
 		Scope:  ScopeArtifact,
 		Note:   "This result covers ONE artifact's signature and hash. Index consistency, key permissions, policy files and everything else site-wide were not examined.",
+	}
+	if resolved != "" {
+		r.Note = resolved + " " + r.Note
 	}
 
 	body, err := rr.client.FetchContent(contentURL)
@@ -570,9 +611,15 @@ func (rr *Remote) RunSite(baseURL string) *Report {
 	chain, chainNote := remoteResolvingChain(base, []byte(wkBody), wk.PublicKey)
 	census := newWitnessCensus(rr.witnessSet(base, site.WitnessesPointerFromWellKnown([]byte(wkBody))))
 	census.lookup = rr.DSKeys
-	rr.checkRemoteContent(r, base, entries, pubKey, chain, chainNote, census)
-	rr.checkRemoteRecordSets(r, base, entries, pubKey, census)
-	census.emit(r, "the posts, comments, attestations and tags the index lists")
+	if rr.SiteOnly {
+		for _, id := range siteOnlyChecks {
+			r.na(id, FamilyContent, siteOnlyReason)
+		}
+	} else {
+		rr.checkRemoteContent(r, base, entries, pubKey, chain, chainNote, census)
+		rr.checkRemoteRecordSets(r, base, entries, pubKey, census)
+		census.emit(r, "the posts, comments, attestations and tags the index lists")
+	}
 	rr.checkRemoteRecords(r, base, wk.License, pubKey, chain)
 	rr.checkRemotePrivateFiles(r, base)
 
@@ -739,7 +786,7 @@ func (rr *Remote) checkRemoteKeyHistory(r *Report, base string, wkBody []byte, p
 	if err != nil {
 		r.fail("identity.key_history", FamilyIdentity, "public_key_history is served and does not parse: "+err.Error(), 1)
 		r.na("identity.key_history_head", FamilyIdentity, "the key history could not be read, so its head could not be compared with anything")
-		r.na("identity.key_history_witness", FamilyIdentity, dsParityNotRun)
+		r.na("identity.key_history_witness", FamilyIdentity, keyHistoryWitnessNA("the key history could not be read"))
 		return
 	}
 	if block == nil {
@@ -747,14 +794,14 @@ func (rr *Remote) checkRemoteKeyHistory(r *Report, base string, wkBody []byte, p
 			if erased := ChainErasure(nil, []byte(didDoc)); !erased.OK {
 				r.fail("identity.key_history", FamilyIdentity, erased.Message, 1)
 				r.na("identity.key_history_head", FamilyIdentity, "the key history was erased, so there is no head to compare")
-				r.na("identity.key_history_witness", FamilyIdentity, dsParityNotRun)
+				r.na("identity.key_history_witness", FamilyIdentity, keyHistoryWitnessNA("the key history was erased"))
 				return
 			}
 		}
 		reason := "no public_key_history served in .well-known/polis — this site publishes only its current key, so anything it signed before a rotation cannot be verified from the site itself"
 		r.na("identity.key_history", FamilyIdentity, reason)
 		r.na("identity.key_history_head", FamilyIdentity, reason)
-		r.na("identity.key_history_witness", FamilyIdentity, dsParityNotRun)
+		r.na("identity.key_history_witness", FamilyIdentity, keyHistoryWitnessNA("no public_key_history is served"))
 		return
 	}
 
@@ -777,8 +824,11 @@ func (rr *Remote) checkRemoteKeyHistory(r *Report, base string, wkBody []byte, p
 		didBytes = []byte(didDoc)
 	}
 	r.fromStatus("identity.key_history_head", FamilyIdentity, ChainHead(block, publicKey, didBytes))
-	// SIGNET epic 32: the witnesses ride in the chain this site served.
-	reportRotationWitnesses(r, block, domain, rr.DSKeys)
+	// The chain against the record of the discovery service the site's witness
+	// set names (through this fetcher's client), and the rotation witnesses the
+	// chain carries (SIGNET epic 32).
+	set, setNote := rr.witnessSet(base, site.WitnessesPointerFromWellKnown(wkBody))
+	reportKeyHistoryWitness(r, block, domain, set, setNote, rr.DSKeys, rr.DSRecords)
 }
 
 func (rr *Remote) checkRemoteDID(r *Report, base string, pubKey []byte) {
@@ -886,6 +936,30 @@ func (rr *Remote) checkRemoteIndex(r *Report, base string, pubKey []byte) []remo
 	}
 	if len(entries) == 0 && len(issues) == 0 {
 		r.pass("index.consistency", FamilyIndex, "empty index; "+noPhantomsRemotely, 0)
+		return entries
+	}
+
+	if rr.SiteOnly {
+		// Checking the index against the site means fetching every item it
+		// lists (thousands, on a busy site): per-item work, which a site-only
+		// run leaves to each item's own address. What it can say without that:
+		// the index is served, parses, and lists this much.
+		if len(issues) > 0 {
+			r.fail("index.consistency", FamilyIndex, fmt.Sprintf("%d issues", len(issues)), len(entries), issues...)
+			return entries
+		}
+		listed := map[string]int{}
+		for _, e := range entries {
+			listed[e.Type]++
+		}
+		types := make([]string, 0, len(listed))
+		for t := range listed {
+			types = append(types, fmt.Sprintf("%s %d", t, listed[t]))
+		}
+		sort.Strings(types)
+		r.na("index.consistency", FamilyIndex, fmt.Sprintf("the index is served and parses, listing %d entries (%s), "+
+			"but a site-level check does not fetch each item it lists to compare it: validate an item at its own address",
+			len(entries), strings.Join(types, ", ")))
 		return entries
 	}
 

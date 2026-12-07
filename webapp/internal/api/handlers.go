@@ -36,9 +36,22 @@ func (h *handlers) logSecurity(event string, fields map[string]interface{}) {
 
 // handleContentList handles GET /v1/content/{type}
 func (h *handlers) handleContentList(w http.ResponseWriter, r *http.Request, contentType string) {
+	// Paging parameters pass through as given; a list that pages reads them
+	// (post.list), the others ignore them.
+	var payload map[string]any
+	q := r.URL.Query()
+	for _, name := range []string{"limit", "cursor"} {
+		if q.Has(name) {
+			if payload == nil {
+				payload = map[string]any{}
+			}
+			payload[name] = q.Get(name)
+		}
+	}
 	result, err := h.engine.Dispatch(r.Context(), ops.ActionRequest{
 		Action:      "list",
 		ContentType: contentType,
+		Payload:     payload,
 	})
 	if err != nil {
 		h.handleDispatchError(w, r, err)

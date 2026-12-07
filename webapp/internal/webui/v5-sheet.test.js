@@ -187,3 +187,23 @@ test('if the editor cannot load, the field is a markdown text area whose buttons
     assert.strictEqual(f.text(), '**some** words');
     box.remove();
 });
+
+// A post's address, chosen by its author: sent with a new post when given, and
+// with an edit only when it changed ("" returns it to the usual address).
+test('a post address rides on publish and on an edit that changes it', () => {
+  const sheet = require(require('node:path').join(__dirname, 'www/v5/sheet.js'));
+  const assert = require('node:assert');
+  assert.deepStrictEqual(sheet.request('new', 'x', {}, '', '/writing/my-post').body, { markdown: 'x', page_path: '/writing/my-post' });
+  assert.deepStrictEqual(sheet.request('new', 'x', {}, '', '  ').body, { markdown: 'x' });
+  const custom = { path: 'content/pub.polis.core/post/writing/my-post.md', id: 'sha256:ab' };
+  assert.strictEqual(sheet.pagePathOf(custom.path), '/writing/my-post');
+  assert.strictEqual(sheet.pagePathOf('content/pub.polis.core/post/20261116/a.md'), '');
+  assert.strictEqual(sheet.pagePathOf('content/pub.polis.core/post/legacy.md'), '');
+  assert.strictEqual('page_path' in sheet.request('edit', 'y', custom, '', '/writing/my-post').body, false, 'unchanged: not sent');
+  assert.strictEqual(sheet.request('edit', 'y', custom, '', '/music/x').body.page_path, '/music/x');
+  assert.strictEqual(sheet.request('edit', 'y', custom, '', '').body.page_path, '', 'cleared: back to the usual address');
+  assert.strictEqual('page_path' in sheet.request('edit', 'y', { type: 'comment', path: 'content/pub.polis.core/comment/20261116/c.md' }, '', '/x/y').body, false, 'a comment has no address of its own');
+  // An address change alone makes an edit republishable.
+  assert.strictEqual(sheet.republishable('edit', 'same', 'same', true), true);
+  assert.strictEqual(sheet.republishable('edit', 'same', 'same', false), false);
+});

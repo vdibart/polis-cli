@@ -13,13 +13,14 @@ _polis_completion() {
     # All top-level commands
     local commands="about actor attest blessing branch clone comment did discover dm extract follow
         index init license mcp notifications post preview
-        rebuild recover register render republish rotate-key serve site tag unfollow
+        projection rebuild recover register render republish rotate-key serve site tag unfollow
         unpublish unregister validate version"
 
     # Subcommands for specific commands
     local blessing_subcommands="beseech deny grant requests sync"
     local dm_subcommands="list read send retry config decrypt publish-key"
     local attest_subcommands="issue list show verify withdraw register"
+    local projection_subcommands="check add list remove"
     local actor_subcommands="register withdraw list verify announce declare-operator"
     local branch_subcommands="deploy announce"
     local site_subcommands="set rewrite-unsigned"
@@ -167,6 +168,9 @@ _polis_completion() {
                     ;;
                 actor)
                     [[ $effective_pos -eq 1 ]] && COMPREPLY=($(compgen -W "$actor_subcommands --json" -- "$cur"))
+                    ;;
+                projection)
+                    [[ $effective_pos -eq 1 ]] && COMPREPLY=($(compgen -W "$projection_subcommands --json" -- "$cur"))
                     ;;
                 branch)
                     if [[ $effective_pos -eq 1 && "$cur" != -* ]]; then

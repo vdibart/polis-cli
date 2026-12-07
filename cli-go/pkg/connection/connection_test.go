@@ -2,6 +2,7 @@ package connection_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -209,5 +210,93 @@ func TestResolveMemoIsPerRequest(t *testing.T) {
 	}
 	if live, _ := connection.ResolveIn(connection.WithResolveMemo(context.Background()), cfg.Site, got.URL); live != nil {
 		t.Error("a new request's memo saw the old answer")
+	}
+}
+
+// ⭐ A change is a new grant naming the old one, the credentials moved, then
+// the old one withdrawn: the connection is the same agent, never without a
+// live grant, and the old record is untouched apart from its withdrawal.
+func TestChangeIssuesAReplacementAndWithdrawsTheOld(t *testing.T) {
+	cfg := newSite(t)
+	old, err := connection.Issue(cfg, "Claude Code", "Anthropic", []string{"read", "publish"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var movedTo string
+	ch, err := connection.Change(cfg, old.ID, []string{"read", "publish", "integrations"}, func(newID, newURL string) error {
+		// While moving, both grants stand: the connection is never without one.
+		if live, _ := connection.Resolve(cfg.Site, old.URL); live == nil {
+			t.Error("the old grant was withdrawn before the credentials moved")
+		}
+		if live, _ := connection.Resolve(cfg.Site, newURL); live == nil {
+			t.Error("the new grant is not live while the credentials move")
+		}
+		movedTo = newURL
+		return nil
+	})
+	if err != nil || ch.WithdrawErr != nil {
+		t.Fatalf("change: %v / %v", err, ch.WithdrawErr)
+	}
+	if movedTo != ch.URL || ch.Previous != old.URL {
+		t.Errorf("moved to %q, issued %q, previous %q", movedTo, ch.URL, ch.Previous)
+	}
+	if live, _ := connection.Resolve(cfg.Site, old.URL); live != nil {
+		t.Error("the old grant is still live")
+	}
+	live, _ := connection.Resolve(cfg.Site, ch.URL)
+	if live == nil {
+		t.Fatal("the new grant is not live")
+	}
+	if got := strings.Join(live.Scopes(), " "); got != "read publish integrations" {
+		t.Errorf("new scopes = %q", got)
+	}
+	rec, _ := attestation.Load(cfg.Site, ch.ID)
+	if rec.Payload[attestation.GrantKeyAgent] != "Claude Code" || rec.Payload[attestation.GrantKeyProvider] != "Anthropic" || rec.Payload[attestation.GrantKeyReplaces] != old.URL {
+		t.Errorf("the new grant's payload = %v", rec.Payload)
+	}
+}
+
+// If the credentials cannot be moved, nothing changed: the new grant is
+// withdrawn and the old one stands.
+func TestAFailedRepointLeavesTheOldGrantStanding(t *testing.T) {
+	cfg := newSite(t)
+	old, _ := connection.Issue(cfg, "A", "", []string{"read"})
+	var tried string
+	_, err := connection.Change(cfg, old.ID, []string{"read", "publish"}, func(_, newURL string) error {
+		tried = newURL
+		return errors.New("store down")
+	})
+	if err == nil {
+		t.Fatal("a failed repoint reported success")
+	}
+	if live, _ := connection.Resolve(cfg.Site, old.URL); live == nil {
+		t.Error("the old grant was withdrawn although nothing moved")
+	}
+	if live, _ := connection.Resolve(cfg.Site, tried); live != nil {
+		t.Error("the unused new grant is still live")
+	}
+}
+
+func TestChangeRefuses(t *testing.T) {
+	cfg := newSite(t)
+	a, err := connection.Issue(cfg, "A", "", []string{"read", "publish"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	noop := func(string, string) error { return nil }
+	if _, err := connection.Change(cfg, a.ID, []string{"publish", "read"}, noop); !errors.Is(err, connection.ErrUnchanged) {
+		t.Errorf("same scopes = %v", err)
+	}
+	for _, s := range [][]string{{"full"}, {"tag"}, {}} {
+		if _, err := connection.Change(cfg, a.ID, s, noop); err == nil {
+			t.Errorf("scopes %v accepted", s)
+		}
+	}
+	_ = connection.Withdraw(cfg, a.ID)
+	if _, err := connection.Change(cfg, a.ID, []string{"read"}, noop); !errors.Is(err, connection.ErrNotAConnection) {
+		t.Errorf("a withdrawn connection = %v", err)
+	}
+	if _, err := connection.Change(cfg, "20260101T000000Z-0000000000000000", []string{"read"}, noop); !errors.Is(err, connection.ErrNotAConnection) {
+		t.Errorf("no such grant = %v", err)
 	}
 }

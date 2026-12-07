@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"github.com/vdibart/polis-cli/cli-go/pkg/contentpath"
+	"github.com/vdibart/polis-cli/cli-go/pkg/pagecursor"
+	"github.com/vdibart/polis-cli/cli-go/pkg/postpath"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -115,7 +118,7 @@ func (h *BuiltinCoreHandler) handleLicense(ctx context.Context, req ActionReques
 func (h *BuiltinCoreHandler) handlePost(ctx context.Context, req ActionRequest, env HandlerEnv) (*ActionResult, error) {
 	switch req.Action {
 	case "list":
-		return h.listPosts(env)
+		return h.listPosts(req, env)
 	case "create":
 		return h.publishPost(req, env)
 	case "update":
@@ -182,17 +185,40 @@ func (h *BuiltinCoreHandler) discardDraft(req ActionRequest, env HandlerEnv) (*A
 	return &ActionResult{Status: "success", Data: map[string]any{"id": draft.SanitizeID(id), "discarded": true}}, nil
 }
 
-// listPosts reads from content/pub.polis.core/index.jsonl and returns post entries.
-func (h *BuiltinCoreHandler) listPosts(env HandlerEnv) (*ActionResult, error) {
+// listPosts reads from content/pub.polis.core/index.jsonl and returns post
+// entries, newest first. With limit or cursor in the payload it answers one
+// page (pagePosts); without either, every post.
+func (h *BuiltinCoreHandler) listPosts(req ActionRequest, env HandlerEnv) (*ActionResult, error) {
 	site := env.Resolver.Site()
+
+	limitRaw, _ := req.Payload["limit"].(string)
+	cursorRaw, _ := req.Payload["cursor"].(string)
+	paged := strings.TrimSpace(limitRaw) != "" || cursorRaw != ""
+	var limit int
+	var after pagecursor.Cursor
+	if paged {
+		var err error
+		if limit, err = pagecursor.ParseLimit(limitRaw); err != nil {
+			return nil, fmt.Errorf("invalid limit: %w", err)
+		}
+		if after, err = pagecursor.Decode(cursorRaw); err != nil {
+			return nil, fmt.Errorf("invalid cursor: %w", err)
+		}
+		// A newest-first list only issues before-cursors; anything else
+		// sent back is not one of its cursors.
+		if cursorRaw != "" && (after.BeforePublished == "" || after.AfterPublished != "" || after.AfterID != "") {
+			return nil, fmt.Errorf("invalid cursor: not one this list issued")
+		}
+	}
 
 	data, err := site.Store().Get(context.Background(), "content/pub.polis.core/index.jsonl")
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return &ActionResult{
-				Status: "success",
-				Data:   map[string]any{"posts": []any{}, "count": 0},
-			}, nil
+			out := map[string]any{"posts": []any{}, "count": 0}
+			if paged {
+				out["pagination"] = map[string]any{"next_cursor": "", "has_more": false}
+			}
+			return &ActionResult{Status: "success", Data: out}, nil
 		}
 		return nil, fmt.Errorf("read index: %w", err)
 	}
@@ -222,25 +248,83 @@ func (h *BuiltinCoreHandler) listPosts(env HandlerEnv) (*ActionResult, error) {
 			!strings.HasPrefix(entryPath, "posts/") {
 			continue
 		}
+		// Each post's page path: its author's, or "" (the system default).
+		pp, _ := postpath.FromSource(entryPath)
+		entry["page_path"] = pp
 		posts = append(posts, entry)
 	}
 
-	// Reverse order (newest first)
-	for i, j := 0, len(posts)-1; i < j; i, j = i+1, j-1 {
-		posts[i], posts[j] = posts[j], posts[i]
-	}
+	// Newest first: by (published, path), both descending. The index is kept
+	// in (published, path) ascending order (the content-index rebuild sorts
+	// it so; appends land in publish order), so this is the index reversed,
+	// as the list always answered, made explicit: a cursor needs an order
+	// that is stable across pages.
+	sort.SliceStable(posts, func(i, j int) bool {
+		pi, pj := postSortKey(posts[i]), postSortKey(posts[j])
+		if pi.published != pj.published {
+			return pi.published > pj.published
+		}
+		return pi.path > pj.path
+	})
 
 	if posts == nil {
 		posts = []map[string]any{}
 	}
 
+	if !paged {
+		return &ActionResult{
+			Status: "success",
+			Data: map[string]any{
+				"posts": posts,
+				"count": len(posts),
+			},
+		}, nil
+	}
+
+	page, next := pagePosts(posts, after, limit)
 	return &ActionResult{
 		Status: "success",
 		Data: map[string]any{
-			"posts": posts,
-			"count": len(posts),
+			"posts":      page,
+			"count":      len(page),
+			"pagination": map[string]any{"next_cursor": next, "has_more": next != ""},
 		},
 	}, nil
+}
+
+type postKey struct{ published, path string }
+
+func postSortKey(entry map[string]any) postKey {
+	published, _ := entry["published"].(string)
+	path, _ := entry["path"].(string)
+	return postKey{published, path}
+}
+
+// pagePosts is one page of a newest-first post list: the posts after the
+// cursor's (published, path), at most limit of them, and the cursor for the
+// page after ("" when this page reaches the end). The cursor names a
+// position, not an offset, so a post published meanwhile does not shift
+// the pages after it.
+func pagePosts(posts []map[string]any, after pagecursor.Cursor, limit int) ([]map[string]any, string) {
+	start := 0
+	if after.BeforePublished != "" {
+		anchor := postKey{after.BeforePublished, after.BeforeID}
+		start = len(posts)
+		for i, p := range posts {
+			k := postSortKey(p)
+			if k.published < anchor.published || (k.published == anchor.published && k.path < anchor.path) {
+				start = i
+				break
+			}
+		}
+	}
+	rest := posts[start:]
+	if len(rest) <= limit {
+		return rest, ""
+	}
+	page := rest[:limit]
+	last := postSortKey(page[limit-1])
+	return page, pagecursor.Encode(pagecursor.Cursor{BeforePublished: last.published, BeforeID: last.path})
 }
 
 // publishPost creates and publishes a new post.
@@ -256,27 +340,49 @@ func (h *BuiltinCoreHandler) publishPost(req ActionRequest, env HandlerEnv) (*Ac
 	// frontmatter that is about to be discarded, and dropping it publishes the
 	// work under terms the author did not choose (they are not retroactive).
 	authored, _ := license.AuthoredProfile(markdown)
+	// The post's address: the request's page_path, else a `path:` the author
+	// wrote in the text's own frontmatter (read before the strip, as the
+	// licence is), else the system default.
+	pagePath, _ := req.Payload["page_path"].(string)
+	if pagePath == "" && publish.HasFrontmatter(markdown) {
+		pagePath = strings.TrimSpace(publish.ParseFrontmatter(markdown)["path"])
+	}
 	if publish.HasFrontmatter(markdown) {
 		markdown = publish.StripFrontmatter(markdown)
 	}
 	dsCfg := postDiscoveryConfig(env, authored)
 
 	site := env.Resolver.Site()
-	result, err := publish.PublishPostAs(site, markdown, filename, env.PrivateKey, env.Marker, dsCfg)
+	result, err := publish.PublishPostAtAs(site, markdown, filename, pagePath, env.PrivateKey, env.Marker, dsCfg)
 	if err != nil {
+		if errors.Is(err, postpath.ErrInvalid) || errors.Is(err, publish.ErrPathTaken) {
+			return nil, fmt.Errorf("invalid page_path: %w", err)
+		}
 		return nil, fmt.Errorf("publish: %w", err)
 	}
 
 	return &ActionResult{
 		Status: "success",
-		Data: map[string]any{
-			"path":      result.Path,
-			"title":     result.Title,
-			"version":   result.Version,
-			"signature": result.Signature,
-			"url":       result.URL,
-		},
+		Data:   postResultData(result),
 	}, nil
+}
+
+// postResultData is what a publish or republish answers: the post's source
+// path, its page path (its author's, or "" for the system default), where it
+// moved from (a republish that changed it), and the rest.
+func postResultData(result *publish.PublishResult) map[string]any {
+	d := map[string]any{
+		"path":      result.Path,
+		"page_path": result.PostPath,
+		"title":     result.Title,
+		"version":   result.Version,
+		"signature": result.Signature,
+		"url":       result.URL,
+	}
+	if result.PreviousPath != "" {
+		d["previous_path"] = result.PreviousPath
+	}
+	return d
 }
 
 // postDiscoveryConfig is the publish configuration for a post: the discovery
@@ -285,9 +391,9 @@ func (h *BuiltinCoreHandler) publishPost(req ActionRequest, env HandlerEnv) (*Ac
 // its package defaults exactly as before. ⛔ A licence must not be lost because
 // the discovery service is unset: then the configuration carries the package
 // defaults beside it, so registration behaves as a nil configuration would.
-func postDiscoveryConfig(env HandlerEnv, authoredLicense string) *publish.DiscoveryConfig {
+func postDiscoveryConfig(env HandlerEnv, authoredLicense string) *publish.Config {
 	if env.DiscoveryURL != "" && env.BaseURL != "" {
-		return &publish.DiscoveryConfig{DiscoveryURL: env.DiscoveryURL, BaseURL: env.BaseURL, LicenseProfile: authoredLicense}
+		return &publish.Config{DiscoveryURL: env.DiscoveryURL, BaseURL: env.BaseURL, LicenseProfile: authoredLicense}
 	}
 	if authoredLicense == "" {
 		return nil
@@ -296,7 +402,7 @@ func postDiscoveryConfig(env HandlerEnv, authoredLicense string) *publish.Discov
 	if baseURL == "" {
 		baseURL = publish.BaseURL
 	}
-	return &publish.DiscoveryConfig{DiscoveryURL: publish.DiscoveryURL, BaseURL: baseURL, LicenseProfile: authoredLicense}
+	return &publish.Config{DiscoveryURL: publish.DiscoveryURL, BaseURL: baseURL, LicenseProfile: authoredLicense}
 }
 
 // postSourcePrefix is where the site's post sources live; republish names
@@ -326,23 +432,32 @@ func (h *BuiltinCoreHandler) republishPost(req ActionRequest, env HandlerEnv) (*
 	// ⛔ As on create: the author's licence is read before the strip. A new
 	// version carries the terms written on it; the old one keeps its own.
 	authored, _ := license.AuthoredProfile(markdown)
+	// A new address only when one is asked for: page_path present in the
+	// request (even "", which returns the post to the system default), or a
+	// `path:` in the text's own frontmatter.
+	var newPath *string
+	if v, ok := req.Payload["page_path"]; ok {
+		s, _ := v.(string)
+		newPath = &s
+	} else if publish.HasFrontmatter(markdown) {
+		if fp := strings.TrimSpace(publish.ParseFrontmatter(markdown)["path"]); fp != "" {
+			newPath = &fp
+		}
+	}
 	if publish.HasFrontmatter(markdown) {
 		markdown = publish.StripFrontmatter(markdown)
 	}
 	dsCfg := postDiscoveryConfig(env, authored)
-	result, err := publish.RepublishPostAs(env.Resolver.Site(), path, markdown, env.PrivateKey, env.Marker, dsCfg)
+	result, err := publish.RepublishPostAtAs(env.Resolver.Site(), path, markdown, newPath, env.PrivateKey, env.Marker, dsCfg)
 	if err != nil {
+		if errors.Is(err, postpath.ErrInvalid) || errors.Is(err, publish.ErrPathTaken) {
+			return nil, fmt.Errorf("invalid page_path: %w", err)
+		}
 		return nil, fmt.Errorf("republish: %w", err)
 	}
 	return &ActionResult{
 		Status: "success",
-		Data: map[string]any{
-			"path":      result.Path,
-			"title":     result.Title,
-			"version":   result.Version,
-			"signature": result.Signature,
-			"url":       result.URL,
-		},
+		Data:   postResultData(result),
 	}, nil
 }
 

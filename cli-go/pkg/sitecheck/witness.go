@@ -340,32 +340,124 @@ func (w *WitnessResult) ContradictsClaimedTime(key *KeyUsed) string {
 // moment.
 const rotationWitnessSkew = 5 * time.Minute
 
-// reportRotationWitnesses fills identity.key_history_witness from the witnesses
-// a published chain carries — the check that, before epic 32, could only ever
-// be not-applicable.
+// reportKeyHistoryWitness fills identity.key_history_witness: the published
+// chain against what the discovery services the site is registered with saw.
 //
-// ⚠️ What it proves and what it does not: a verified witness dates a rotation
-// the chain RECORDS, from outside the site. It cannot show a rotation the chain
-// OMITS — the site simply leaves that witness out too. That comparison still
-// needs the DS's own record (the hosted Clerk sweep), and the report says so.
-func reportRotationWitnesses(r *Report, block *site.KeyHistoryBlock, domain string, lookup DSKeyLookup) {
+// Two kinds of third-party evidence answer it, and the report carries both:
+//
+//   - The service's own RECORD of the domain's keys (compareWithRecords). It is
+//     the only evidence that can show a rotation the chain OMITS, or a chain
+//     reordered: the comparison Clerk makes across the hosted fleet, made here
+//     for one site.
+//   - The rotation WITNESSES the chain itself carries (SIGNET epic 32): each
+//     verified one dates a rotation the chain records, from outside the site.
+//     It cannot show a rotation the chain leaves out — the site simply leaves
+//     that witness out too.
+//
+// ⛔ It fails on exactly two things: a record that disagrees with the chain, and
+// a published rotation witness that does not verify (E9). A service that cannot
+// be identified or reached, or has no record, is not applicable with the
+// reason, never a failure (D8).
+func reportKeyHistoryWitness(r *Report, block *site.KeyHistoryBlock, domain string, set *site.WitnessFile, setNote string, lookup DSKeyLookup, records DSRecordLookup) {
 	const id = "identity.key_history_witness"
-	const omission = "A witness dates a rotation the chain records; it cannot reveal one the chain omits — that still needs the discovery service's own record, which runs in the hosted Clerk sweep."
-	if block == nil {
-		r.na(id, FamilyIdentity, dsParityNotRun)
-		return
+	recs, unidentified := compareWithRecords(block, domain, set, setNote, records)
+	rw := summariseRotationWitnesses(block, domain, lookup)
+
+	var agreed, differed []dsRecordResult
+	var notCompared []string
+	findings := make([]string, 0, len(recs)+len(rw.notes))
+	for _, d := range recs {
+		switch {
+		case d.cmp == nil:
+			notCompared = append(notCompared, d.ds+" ("+d.why+")")
+		case d.cmp.Agree():
+			agreed = append(agreed, d)
+		default:
+			differed = append(differed, d)
+		}
+		findings = append(findings, d.line())
 	}
-	entries := block.Entries()
-	if len(entries) < 2 {
-		// Genesis only: no recorded rotation for a witness to date, and the
-		// omission/backdating gap is exactly as it was.
-		r.na(id, FamilyIdentity, dsParityNotRun)
-		return
+	findings = append(findings, rw.notes...)
+
+	// Why the record comparison did not run, when it did not run anywhere.
+	recordNotRun := unidentified
+	if recordNotRun == "" && len(agreed) == 0 && len(differed) == 0 {
+		recordNotRun = "no discovery service's record could be compared with it: " + strings.Join(notCompared, "; ")
 	}
 
-	rotations := len(entries) - 1
-	var witnessed, unchecked, invalid int
-	var notes, invalidNotes []string
+	switch {
+	case len(differed) > 0 || rw.invalid > 0:
+		var parts []string
+		if len(differed) > 0 {
+			d := differed[0]
+			parts = append(parts, fmt.Sprintf("The published chain does not match %s's record of this site's keys: %s.", d.ds, d.cmp.Detail))
+		}
+		if rw.invalid > 0 {
+			parts = append(parts, fmt.Sprintf("%d rotation witness(es) in the chain do not verify against their discovery service's key.", rw.invalid))
+		}
+		// Failures first, so the first finding is the first difference.
+		var first []string
+		for _, d := range differed {
+			first = append(first, d.line())
+		}
+		var rest []string
+		for _, f := range findings {
+			if !containsLine(first, f) {
+				rest = append(rest, f)
+			}
+		}
+		r.fail(id, FamilyIdentity, strings.Join(parts, " "), len(block.Keys()), append(append(first, rw.invalidNotes...), rest...)...)
+	case len(agreed) > 0:
+		names := make([]string, 0, len(agreed))
+		for _, d := range agreed {
+			names = append(names, d.ds)
+		}
+		detail := fmt.Sprintf("The published chain holds the same %s, in the same order, as %s recorded: nothing omitted and nothing reordered.",
+			plural(len(block.Keys()), "key"), strings.Join(names, " and "))
+		if rw.rotations > 0 && rw.witnessed > 0 {
+			detail += fmt.Sprintf(" %d of %d rotation(s) also carry a verified witness dating them.", rw.witnessed, rw.rotations)
+		}
+		r.passNoting(id, FamilyIdentity, detail, len(block.Keys()), findings...)
+	case rw.witnessed > 0:
+		r.passNoting(id, FamilyIdentity,
+			fmt.Sprintf("%d of %d rotation(s) carry a verified discovery-service witness. A witness dates a rotation the chain records; it cannot reveal one the chain omits, and the comparison with a discovery service's own record did not run: %s.", rw.witnessed, rw.rotations, recordNotRun),
+			rw.rotations, findings...)
+	default:
+		reason := recordNotRun + ". " + recordGap
+		switch {
+		case rw.unchecked > 0:
+			reason += " The chain carries rotation witnesses, but none could be verified (" + strings.Join(rw.notes, "; ") + "); that is not a failure."
+		case rw.rotations > 0:
+			reason += " Also, no rotation in the chain carries a witness, so each rotation's date is only the chain's own claim."
+		}
+		r.na(id, FamilyIdentity, reason)
+	}
+}
+
+func containsLine(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// rotationWitnessSummary is what the witnesses a chain carries say about its
+// rotations.
+type rotationWitnessSummary struct {
+	rotations, witnessed, unchecked, invalid int
+	notes, invalidNotes                      []string
+}
+
+// summariseRotationWitnesses checks each rotation's witnesses.
+func summariseRotationWitnesses(block *site.KeyHistoryBlock, domain string, lookup DSKeyLookup) rotationWitnessSummary {
+	var s rotationWitnessSummary
+	entries := block.Entries()
+	if len(entries) < 2 {
+		return s
+	}
+	s.rotations = len(entries) - 1
 	for i := 1; i < len(entries); i++ {
 		prev, e := entries[i-1], entries[i]
 		sig := ""
@@ -391,15 +483,15 @@ func reportRotationWitnesses(r *Report, block *site.KeyHistoryBlock, domain stri
 				// ⛔ E9: the chain carries testimony for this rotation that does not
 				// verify against the DS's key. A false claim — a failure, whatever
 				// else the entry carries.
-				invalid++
-				invalidNotes = append(invalidNotes, fmt.Sprintf("epoch %d: a witness by %s (key %q) does NOT verify — the chain claims testimony it does not have: %s", e.Epoch, w.DS, w.DSKeyID, c.Reason))
+				s.invalid++
+				s.invalidNotes = append(s.invalidNotes, fmt.Sprintf("epoch %d: a witness by %s (key %q) does NOT verify — the chain claims testimony it does not have: %s", e.Epoch, w.DS, w.DSKeyID, c.Reason))
 			default:
 				reasons = append(reasons, fmt.Sprintf("a witness by %s %s: %s", w.DS, c.Status, c.Reason))
 			}
 		}
 		switch {
 		case verified != nil:
-			witnessed++
+			s.witnessed++
 			note := fmt.Sprintf("epoch %d: witnessed by %s at %s", e.Epoch, verified.DS, verified.WitnessedAt)
 			if seen, err1 := verified.WitnessedTime(); err1 == nil {
 				if claimed, err2 := time.Parse(time.RFC3339, e.ValidFrom); err2 == nil {
@@ -408,29 +500,15 @@ func reportRotationWitnesses(r *Report, block *site.KeyHistoryBlock, domain stri
 					}
 				}
 			}
-			notes = append(notes, note)
+			s.notes = append(s.notes, note)
 		case len(e.Witnesses) == 0:
-			notes = append(notes, fmt.Sprintf("epoch %d: no witness — this rotation's date is only the chain's own claim", e.Epoch))
+			s.notes = append(s.notes, fmt.Sprintf("epoch %d: no witness — this rotation's date is only the chain's own claim", e.Epoch))
 		default:
-			unchecked++
-			notes = append(notes, fmt.Sprintf("epoch %d: %s", e.Epoch, strings.Join(reasons, "; ")))
+			s.unchecked++
+			s.notes = append(s.notes, fmt.Sprintf("epoch %d: %s", e.Epoch, strings.Join(reasons, "; ")))
 		}
 	}
-
-	switch {
-	case invalid > 0:
-		r.fail(id, FamilyIdentity,
-			fmt.Sprintf("%d rotation witness(es) in the chain do not verify against their discovery service's key. %s", invalid, omission),
-			rotations, append(invalidNotes, notes...)...)
-	case witnessed > 0:
-		r.passNoting(id, FamilyIdentity,
-			fmt.Sprintf("%d of %d rotation(s) carry a verified discovery-service witness. %s", witnessed, rotations, omission),
-			rotations, notes...)
-	case unchecked > 0:
-		r.na(id, FamilyIdentity, "the chain carries rotation witnesses, but none could be verified ("+strings.Join(notes, "; ")+"). This is not a failure. Without a verified witness, "+dsParityNotRun)
-	default:
-		r.na(id, FamilyIdentity, "no rotation in the chain carries a witness, so each rotation's date is only the chain's own claim. "+dsParityNotRun)
-	}
+	return s
 }
 
 // ---------- content census ----------

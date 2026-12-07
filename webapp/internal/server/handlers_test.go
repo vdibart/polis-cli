@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/vdibart/polis-cli/cli-go/pkg/bundle"
+	"github.com/vdibart/polis-cli/cli-go/pkg/feed"
 	"github.com/vdibart/polis-cli/cli-go/pkg/mode"
 	"github.com/vdibart/polis-cli/cli-go/pkg/storage"
 	"io/fs"
@@ -3392,5 +3393,28 @@ func TestWidgetFollowGoesThroughTheSharedFollowAndItsChecks(t *testing.T) {
 	s.handleWidgetFollow(w, req)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Cannot follow your own site") {
 		t.Errorf("a widget self-follow = %d %s, want refused as the shared follow refuses it", w.Code, w.Body.String())
+	}
+}
+
+// ⭐ A card draws an excerpt as text, so HTML in a post's markdown (a line
+// break, an action link) must not reach it as markup: seen 2026-12-06 on a
+// network post whose card read `<br><br> <a class="action"…`.
+func TestAnExcerptCarriesNoMarkup(t *testing.T) {
+	post := "\"This place has everything.\" — John Belushi https://youtu.be/x\n<br><br>\n<a class=\"action\" href=\"https://oakspoke.com/tip\">Tip me &amp; thanks</a>"
+	if got, want := makeExcerpt(post, 200), "\"This place has everything.\" — John Belushi https://youtu.be/x Tip me & thanks"; got != want {
+		t.Errorf("makeExcerpt = %q, want %q", got, want)
+	}
+	// One made and stored before this, cut in the middle of a tag, is cleaned on the way out.
+	stored := "John Belushi https://youtu.be/x <br><br> <a class=\"action\"…"
+	if got, want := excerptText(stored), "John Belushi https://youtu.be/x…"; got != want {
+		t.Errorf("excerptText = %q, want %q", got, want)
+	}
+	out := toStreamItemResponses([]feed.CachedFeedItem{{URL: "https://a.invalid/p.html", Excerpt: stored}}, nil, nil, nil, nil, nil, nil)
+	if out[0].Excerpt != "John Belushi https://youtu.be/x…" {
+		t.Errorf("answered excerpt = %q", out[0].Excerpt)
+	}
+	// Plain words, a less-than sign in them included, are left as they are.
+	if got := excerptText("a < b and 3 > 2"); got != "a < b and 3 > 2" {
+		t.Errorf("excerptText changed plain words: %q", got)
 	}
 }

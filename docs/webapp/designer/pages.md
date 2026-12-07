@@ -4,6 +4,8 @@
 
 ⚠️ **This page describes the v4 owner app and the stream shape, both replaced.** Since 2026-11-22 every site's owner app is the **v5 app** (at `/_/`, on `/v1` only), and every site on polis.pub is on the **v5 shape**; the v4 app (its three surfaces and `/_/pql/<sentence>` routing) is deleted, and the stream shape is no longer supported though a site that records it still renders as before. What follows is kept as the record of how v4 worked. For the current model see [shapes](../../general/concepts/shapes.md) and [architecture](../../general/concepts/architecture.md).
 
+> **Scope note.** polis.pub's hosted service is not in the public repository, so the files this page names under `webapp/internal/hosted/` cannot be opened here.
+
 ## Overview
 
 In the v4 architecture there are **three surfaces**, not five pages. The old "Dashboard" and "My Content" pages collapsed into a single stream-screen that re-filters via PQL sentences. The nav bar (and the editor, and settings) are constants; only the stream filter changes.
@@ -38,7 +40,7 @@ Inside surface 2, what used to be separate "Dashboard" and "My Content" pages ar
 
 **Purpose:** The front door. Prove the network is alive, explain what polis is, convert visitors.
 
-**Layout:** Single scroll page with the SOLS palette. No icon nav — uses the system topbar. Source: `webapp/internal/hosted/landing.go`.
+**Layout:** Single scroll page with the SOLS palette. No icon nav — uses the system topbar. Source: `webapp/internal/hosted/landing.go`, since deleted: this landing was retired on 2026-11-19, and polis.pub's front page is now the v5 onboarding page.
 
 **Sections (top to bottom):**
 1. **System topbar** — frosted glass; "polis" wordmark at the left, the pinned "yours, truly" tagline, right-edge "Nerd Vision | Sign in | Join"

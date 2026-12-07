@@ -52,6 +52,7 @@ func TestHelp_DocumentsAllCommands(t *testing.T) {
 		"polis did",
 		"polis site set author-name",
 		"polis site set avatar",
+		"polis site set theme",
 		"polis site rewrite-unsigned",
 		"polis serve",
 		"polis mcp",

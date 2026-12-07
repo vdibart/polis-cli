@@ -23,6 +23,45 @@ test('gather\'s views are spec 2.2\'s sentences, and an addressed one picks its 
     assert.strictEqual(g.kindOf('all posts from my network by date'), '', 'any other sentence is a view of its own');
 });
 
+test('what gather shows is chosen from its menu: my network, all polis, or a search (3.4)', () => {
+    assert.deepStrictEqual(g.SCOPES, ['network', 'polis', 'manage', 'search']);
+    assert.deepStrictEqual(g.SCOPE_LABEL, { network: 'latest from my network', polis: 'latest from all polis', manage: 'manage my network', search: 'search all polis' });
+    assert.deepStrictEqual(g.POLIS, {
+        post: 'all posts from all polis',
+        comment: 'all comments from all polis',
+        event: 'all activity from all polis',
+    });
+    assert.strictEqual(g.sentences('polis'), g.POLIS);
+    assert.strictEqual(g.sentences('network'), g.KINDS);
+    // An addressed view picks its scope as well as its filter.
+    assert.deepStrictEqual(g.viewOf('all comments from all polis'), { scope: 'polis', kind: 'comment' });
+    assert.deepStrictEqual(g.viewOf('all activity about me'), { scope: 'network', kind: 'event' });
+    assert.deepStrictEqual(g.viewOf('all posts from all polis by name'), { scope: 'network', kind: '' });
+    assert.strictEqual(g.kindOf('all activity from all polis'), 'event');
+});
+
+test('what happened across polis says so in its card: who did what, and what it points at', () => {
+    const at = '2026-11-17T11:00:00Z';
+    const follow = card.parts({ type: 'event', event: 'polis-follow', actor: 'a.example', author_domain: 'a.example', link: 'https://b.example', published: at }, ctx);
+    assert.strictEqual(follow.first.verb, 'followed');
+    assert.strictEqual(follow.lead.url, 'https://b.example');
+    assert.ok(!follow.cta, 'no Follow under someone else\'s follow');
+    const joined = card.parts({ type: 'event', event: 'polis-joined', actor: 'c.example', author_domain: 'c.example', published: at }, ctx);
+    assert.strictEqual(joined.first.verb, 'joined polis');
+    assert.ok(!joined.lead, 'joining points at nothing past the site');
+    // An attestation says what it claims, its lead naming what the claim is about.
+    const shows = card.parts({ type: 'event', event: 'polis-projection', actor: 'd.example', author_domain: 'd.example', link: 'https://d-writes.example', published: at }, ctx);
+    assert.strictEqual(shows.first.verb, 'shows its posts on');
+    assert.strictEqual(shows.lead.text, 'd-writes.example');
+    assert.strictEqual(shows.lead.url, 'https://d-writes.example');
+    const vouches = card.parts({ type: 'event', event: 'polis-endorsement', actor: 'd.example', author_domain: 'd.example', link: 'https://e.example', published: at }, ctx);
+    assert.strictEqual(vouches.first.verb, 'vouches for');
+    assert.strictEqual(vouches.lead.text, 'e.example');
+    for (const k of ['polis-same-as', 'polis-correction', 'polis-used-under-terms', 'polis-integrity']) {
+        assert.ok(card.parts({ type: 'event', event: k, actor: 'd.example', author_domain: 'd.example', link: 'https://e.example', published: at }, ctx).first.verb, k + ' says something');
+    }
+});
+
 test('nothing picked shows everything; the counts react to each other (1.4)', () => {
     const s = { totals: { post: 12, comment: 6, event: 3 }, fresh: { post: 4, comment: 1, event: 2 }, passed: {}, picked: [], newOn: false };
     assert.deepStrictEqual(g.counts(s), { post: 12, comment: 6, event: 3, new: 7 });
@@ -97,7 +136,7 @@ test('a person found by search: handle, how you stand, their latest post, Follow
     assert.deepStrictEqual(p.lead, { tag: 'lead', text: 'On gardens', url: 'https://amit.polis.pub/posts/20261101/g.html' });
     assert.deepStrictEqual(p.cta, { follow: 'amit.polis.pub' });
     assert.deepStrictEqual(p.footer, []);
-    assert.strictEqual(card.parts({ type: 'profile', author_domain: 'x.example', relationship: 'mutual' }, ctx).first.verb, 'you follow each other');
+    assert.strictEqual(card.parts({ type: 'profile', author_domain: 'x.example', relationship: 'mutual' }, ctx).first.verb, 'mutual');
     const you = card.parts({ type: 'profile', author_domain: 'me.example' }, ctx);
     assert.strictEqual(you.first.verb, 'that’s you');
     assert.strictEqual(you.cta, undefined, 'no Follow for your own site');
@@ -149,4 +188,48 @@ test('a follow link from polis.pub names the site to follow, once, and leaves th
     // A target that is not a site's address follows no one, and is still cleared.
     assert.deepStrictEqual(g.followIntent('?intent=follow&target=%3Cscript%3E&ft=m&fe=1'), { site: '', search: '' });
     assert.deepStrictEqual(g.followIntent('?intent=follow'), { site: '', search: '' });
+});
+
+// ⭐ Manage my network (3.4): recent puts the newest latest post first, then
+// every site with no post to show, by handle; a-z is by handle, without "www.".
+test('manage my network orders by latest post, or by handle', () => {
+    const at = (d, iso) => ({ author_domain: d, recent_post: iso ? { published: iso, url: 'https://' + d + '/p.html' } : undefined });
+    const items = [at('www.zed.example', '2026-11-01T00:00:00Z'), at('amy.example'), at('bob.example', '2026-11-20T00:00:00Z'), at('cat.example', '2026-11-01T00:00:00Z'), at('ann.example')];
+    assert.deepStrictEqual(g.orderSites(items, 'recent').map((i) => i.author_domain),
+        ['bob.example', 'cat.example', 'www.zed.example', 'amy.example', 'ann.example']);
+    assert.deepStrictEqual(g.orderSites(items, 'az').map((i) => i.author_domain),
+        ['amy.example', 'ann.example', 'bob.example', 'cat.example', 'www.zed.example']);
+});
+
+test('manage my network: someone who follows you is mutual while you follow them, and says so when you stop', () => {
+    assert.strictEqual(g.standing({ author_domain: 'a.example', relationship: 'mutual' }, { 'a.example': true }), 'mutual');
+    assert.strictEqual(g.standing({ author_domain: 'a.example', relationship: 'mutual' }, {}), 'follows you');
+    assert.strictEqual(g.standing({ author_domain: 'b.example', relationship: 'follows-you' }, { 'b.example': true }), 'mutual');
+    assert.strictEqual(g.standing({ author_domain: 'c.example', relationship: 'you-follow' }, { 'c.example': true }), '');
+});
+
+test('manage my network: no words is the network; words find handles there and across polis, each once, never you', () => {
+    const net = [{ author_domain: 'maren.polis.pub' }, { author_domain: 'okonkwo.dev' }, { author_domain: 'me.example' }];
+    const found = [{ author_domain: 'maren.polis.pub' }, { author_domain: 'marta.polis.pub' }];
+    assert.deepStrictEqual(g.manageList('', net, found, 'me.example').map((i) => i.author_domain), ['maren.polis.pub', 'okonkwo.dev']);
+    assert.deepStrictEqual(g.manageList('mar', net, found, 'me.example').map((i) => i.author_domain), ['maren.polis.pub', 'marta.polis.pub']);
+    // A full address polis does not list gets a card of its own, to follow.
+    assert.deepStrictEqual(g.manageList('new.example', net, [], 'me.example').map((i) => i.author_domain), ['new.example']);
+    assert.deepStrictEqual(g.manageList('me.example', net, [], 'me.example'), []);
+});
+
+test('manage my network: a latest post\'s date, with the year only when it is not this year\'s', () => {
+    const now = new Date('2026-11-25T12:00:00Z');
+    assert.strictEqual(g.shortDate('2026-11-25T00:00:00Z', now), '25 Nov');
+    assert.strictEqual(g.shortDate('2025-03-07T00:00:00Z', now), '7 Mar 2025');
+    assert.strictEqual(g.shortDate('nonsense', now), '');
+});
+
+// ⭐ All polis, one card per site: the card says how many more of the site's posts there are, to its site.
+test('a post from all polis, one per site, says how many more its site has', () => {
+    const p = card.parts({ type: 'post', author_domain: 'busy.example', author_url: 'https://busy.example', url: 'https://busy.example/posts/a.html', title: 'A', more_from_site: 92 }, ctx);
+    const more = p.footer.find((x) => x.k === 'more');
+    assert.deepStrictEqual(more, { k: 'more', n: 92, site: 'busy.example', label: 'and 92 more from busy.example' });
+    assert.match(card.html(p, () => ''), /<a class="more" href="https:\/\/busy\.example\/"[^>]*>and 92 more from busy\.example<\/a>/);
+    assert.strictEqual(card.parts({ type: 'post', author_domain: 'x.example', url: 'https://x.example/p.html' }, ctx).footer.find((x) => x.k === 'more'), undefined);
 });

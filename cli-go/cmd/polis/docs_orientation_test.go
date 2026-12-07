@@ -33,6 +33,7 @@ import (
 // policy, and tombstones. Every other public page must carry one.
 var noOrientationLine = map[string]string{
 	"docs/general/vision.md":               "an essay, not a page in any door",
+	"docs/general/mcp-preferred.md":        "a policy essay, not a page in any door",
 	"docs/general/security/SECURITY.md":    "a policy GitHub renders specially",
 	"docs/ds/developer/storage-adapter.md": "tombstone",
 	"docs/webapp/designer/README.md":       "tombstone",

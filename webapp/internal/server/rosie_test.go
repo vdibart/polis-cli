@@ -365,7 +365,7 @@ func postRosie(t *testing.T, s *Server, on bool) map[string]interface{} {
 	return resp["rosie"].(map[string]interface{})
 }
 
-// D12: Settings → Rosie still saves the user's choice while she is paused.
+// D12: the owner's Rosie switch still saves the user's choice while she is paused.
 func TestSettingsSavesTheChoiceWhileRosieIsPaused(t *testing.T) {
 	s, _ := rosieServer(t, "bless pub.polis.comment from all")
 	s.RosiePaused = true

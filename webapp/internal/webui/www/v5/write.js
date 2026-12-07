@@ -52,7 +52,13 @@
   // samePost compares two addresses of one post, whatever their form (a
   // path or a full address, .md or .html).
   function postKey(u) {
-    return String(u || '').replace(/^https?:\/\/[^/]+/, '').replace(/\.(md|html)$/, '').replace(/^\/content\/pub\.polis\.core\/post\//, '/posts/');
+    var p = String(u || '').replace(/^https?:\/\/[^/]+/, '').replace(/\.(md|html)$/, '');
+    var src = /^\/content\/pub\.polis\.core\/post\/(.*)$/.exec(p);
+    if (!src) return p;
+    // A post at its author's own address (outside a date folder, two parts
+    // or more) is addressed by that path; any other by /posts/….
+    var rest = src[1], parts = rest.split('/');
+    return parts.length >= 2 && !/^[0-9]{8}$/.test(parts[0]) ? '/' + rest : '/posts/' + rest;
   }
 
   // thread is a post's thread as write draws it (3.3): the waiting comments

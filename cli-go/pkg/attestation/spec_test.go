@@ -76,6 +76,7 @@ func TestSpecNamesEveryReservedPredicateExactlyOnce(t *testing.T) {
 		PredicateCustody,
 		PredicateCustodyGrant,
 		PredicateGrant,
+		PredicateProjection,
 	}
 	for _, p := range reserved {
 		if !strings.Contains(spec, p) {

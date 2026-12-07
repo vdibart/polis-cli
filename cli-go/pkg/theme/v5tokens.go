@@ -25,7 +25,8 @@ package theme
 //     colours.
 //
 // It follows the v5 design's theme token contract (spec part 6), with the
-// tokens added on 2026-11-16 to carry the approved designs.
+// tokens added on 2026-11-16 to carry the approved designs, and action and
+// action-ink added on 2026-12-02 for the first content class (contract 2).
 
 import (
 	"encoding/json"
@@ -107,6 +108,8 @@ var V5Tokens = []V5Token{
 	{"rollover-color", V5ChoiceOrColour, []string{"stroke"}, "stroke", "the edge (and halo) under the pointer"},
 	{"card-edge", V5Choice, []string{"none", "hairline", "site"}, "site", "the card's outline"},
 	{"link-style", V5Choice, []string{"solid", "dotted", "wavy", "hover"}, "solid", "links in what people wrote"},
+	{"action", V5ChoiceOrColour, []string{"site"}, "site", "the fill of an action link (class=\"action\") in what people wrote: site is the filled-button colour, the site colour darkened until ink reads on it"},
+	{"action-ink", V5ChoiceOrColour, []string{"ink"}, "ink", "the text on an action link in what people wrote"},
 	{"quote-style", V5Choice, []string{"rule", "mark", "block"}, "rule", "quotations in what people wrote"},
 	{"top-bar", V5Choice, []string{"solid", "translucent"}, "solid", "the bar behind the menu"},
 	{"motion", V5Choice, []string{"calm", "default", "lively"}, "default", "how long movements take (reduced motion always wins)"},
@@ -323,6 +326,10 @@ func (t *V5Theme) colour(name string) string {
 		return t.Get("site")
 	case name == "rollover-color" && v == "stroke":
 		return t.Get("site")
+	case name == "action" && v == "site":
+		return t.SiteText()
+	case name == "action-ink" && v == "ink":
+		return t.Get("ink")
 	}
 	return v
 }
@@ -386,6 +393,15 @@ func CheckV5Contrast(t *V5Theme) []V5ContrastProblem {
 	fill, _ := parseHex(t.SiteText())
 	if r := contrast(ink, fill); r < 4.5 {
 		out = append(out, V5ContrastProblem{"ink on a filled button", r, 4.5})
+	}
+	// An action link: its text on its fill. At the defaults this is the
+	// filled button above, so it is checked only when the theme sets either.
+	if t.Get("action") != "site" || t.Get("action-ink") != "ink" {
+		a, _ := parseHex(t.colour("action-ink"))
+		f, _ := parseHex(t.colour("action"))
+		if r := contrast(a, f); r < 4.5 {
+			out = append(out, V5ContrastProblem{"action-ink on action", r, 4.5})
+		}
 	}
 	if t.Get("mark") != "own" {
 		m, _ := parseHex(t.Get("mark"))
@@ -489,6 +505,12 @@ func V5ThemeCSS(name string, t *V5Theme) string {
 		add("link-line-style", t.Get("link-style"))
 	case "hover":
 		add("link-line", "none")
+	}
+	if c := t.Get("action"); c != "site" {
+		add("action", c)
+	}
+	if c := t.Get("action-ink"); c != "ink" {
+		add("action-ink", c)
 	}
 	switch t.Get("quote-style") {
 	case "mark":

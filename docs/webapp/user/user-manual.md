@@ -507,11 +507,13 @@ already set. That is all she does today.
 **If Rosie is off, comments wait for you to approve them yourself.** Nothing else changes: your site
 stays connected and your messages keep working, because that upkeep is not Rosie's job.
 
-**You can switch her off, or back on, at any time** — one switch, in **Settings → Rosie**. When you switch
-her on, she also looks at comments already waiting for you, and decides them by the same rules.
-Comments your rules hold for your review stay waiting either way.
+**You can switch her off, or back on, at any time** — one switch, in your site's API:
+`POST /v1/agents/rosie` with `{"on": true}` or `{"on": false}` (only you can make it, signed in as the
+owner). **enhance › agents** shows whether she is on; it does not switch her. When you switch her on, she
+also looks at comments already waiting for you, and decides them by the same rules. Comments your rules
+hold for your review stay waiting either way.
 
-What the section shows:
+What `GET /v1/agents/rosie` answers:
 
 | | |
 |---|---|
@@ -527,7 +529,7 @@ is saved on your site and she stays off, even when she learns new things.
 
 **Where she runs.** Rosie works inside this web app — on polis.pub, and on your own computer while
 `polis serve` is running. A site you only manage from the command line has no Rosie. If you host your own
-site, she starts off; switch her on here, or when `polis init` asks.
+site, she starts off; switch her on through the API above, or when `polis init` asks.
 
 For the full format, see [delegation](../../signet/spec/delegation.md).
 
@@ -551,7 +553,7 @@ switched on, and marks everything she does.
 
 **What did I allow?** Any custody permission published on your site, and whether it was withdrawn.
 polis.pub does **not** publish one on your behalf. Rosie's switch-on records are separate, and
-**Settings → Rosie** lists them — including the one polis.pub made when it switched her on for you.
+`GET /v1/agents/rosie` lists them — including the one polis.pub made when it switched her on for you.
 
 **How to check — from your own computer, not from here.** A page inside your host's app showing your
 host's behaviour is only as honest as your host. So the check runs on your machine, using the polis

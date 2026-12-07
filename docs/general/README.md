@@ -20,6 +20,7 @@ orders them by kind: concepts, specs, guides and recipes.
 | [security/known-issues.md](security/known-issues.md) | known integrity issues, in plain language |
 | [reference/glossary.md](reference/glossary.md) | polis's words |
 | [vision.md](vision.md) | why polis exists |
+| [mcp-preferred.md](mcp-preferred.md) | why some of polis is reachable only through an AI you connect, and what never will be |
 | [contributing.md](contributing.md) · [security/SECURITY.md](security/SECURITY.md) | changing polis, and reporting a vulnerability |
 
 ## Identity
@@ -43,6 +44,7 @@ orders them by kind: concepts, specs, guides and recipes.
 | [concepts/bundles.md](concepts/bundles.md) | the package container: what a bundle ships and how it installs |
 | [concepts/shapes.md](concepts/shapes.md) · [concepts/themes.md](concepts/themes.md) | rendering approaches, and CSS-only presentation |
 | [guides/themes.md](guides/themes.md) | switching a theme, and writing your own |
+| [guides/buttons-in-posts.md](guides/buttons-in-posts.md) | a link drawn as a button (`class="action"`), and its colours |
 | [concepts/infinity-stream.md](concepts/infinity-stream.md) | the single-screen, sentence-filtered view |
 | [concepts/content-system.md](concepts/content-system.md) | the deep reference: filesystem layout, `bundle.json`, event catalog |
 | [reference/pql.md](reference/pql.md) | the Polis Query Language |

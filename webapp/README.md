@@ -182,7 +182,7 @@ Monospace fonts: JetBrains Mono, Fira Code for editor areas.
 The site's API is `/v1`, described by the site itself at `/v1/openapi.json` and written up in the
 [API reference](../docs/api/developer/reference.md). The owner app, agents, scripts and the CLI all use it.
 What is left under `/api/` (signing in, the capability descriptor, the hosted account, the embeddable
-widget, and two routes the v4 shape's public pages call) is listed, each with its reason, in
+widget, and two routes the stream shape's public pages call) is listed, each with its reason, in
 [the site API page](../docs/api/developer/site-api.md). `webapp/internal/server/routes.go` registers them.
 
 ---

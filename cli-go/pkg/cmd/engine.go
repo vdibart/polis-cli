@@ -2,6 +2,10 @@ package cmd
 
 import (
 	"context"
+	"fmt"
+	"github.com/vdibart/polis-cli/cli-go/pkg/dispatch"
+	"os"
+	"time"
 
 	"github.com/vdibart/polis-cli/cli-go/pkg/bundle"
 	"github.com/vdibart/polis-cli/cli-go/pkg/capability"
@@ -33,7 +37,20 @@ func cliEngine(dir string, privKey, pubKey []byte) (*ops.Engine, error) {
 		base = getBaseURLFromSite(dir)
 	}
 	emit := func(action string, fields map[string]any) { logCLIAction(action, fields) }
+	// The CLI runs no server to drive the dispatcher, so it delivers right
+	// after its own write; what fails waits for the next write (or an
+	// explicit retry). ⚠️ This is an outbound call, not a hook: the ruling
+	// that the CLI runs no hook is about the owner's own scripts.
+	disp := cliDispatcher(site, base, emit)
 	after := ops.NewAfterWrite(ops.AfterWriteConfig{
+		Dispatch: func(ctx context.Context, w ops.Written) {
+			dispatch.RecordWrite(ctx, disp, w.Type, w.Action, w.Path, w.Title, w.Version, w.Previous(), func(f string, a ...any) {
+				fmt.Fprintf(os.Stderr, "[!] "+f+"\n", a...)
+			})
+			dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			_, _ = disp.Drain(dctx, 20)
+		},
 		Site: site,
 		NewRenderer: func() (ops.SiteRenderer, error) {
 			return newCascadeRenderer(dir)
@@ -55,6 +72,18 @@ func cliEngine(dir string, privKey, pubKey []byte) (*ops.Engine, error) {
 		AfterWrite:               after.Apply,
 		AllowPrivateDMRecipients: true, // the owner's own machine
 	})
+}
+
+// cliDispatcher is the site's dispatcher as the CLI drives it: the site's own
+// file queue, and the sinks the CLI can deliver to.
+func cliDispatcher(site storage.Site, base string, emit func(string, map[string]any)) *dispatch.Dispatcher {
+	return &dispatch.Dispatcher{Site: site, BaseURL: base, Queue: &dispatch.FileQueue{Site: site}, Sinks: cliSinks(), Emit: emit}
+}
+
+// cliSinks are the sinks the CLI delivers to.
+var cliSinks = func() map[string]dispatch.Sink {
+	// The owner's own machine: a webhook may point at its LAN (not strict).
+	return map[string]dispatch.Sink{dispatch.SinkWebhook: &dispatch.WebhookSink{Client: dispatch.NewWebhookClient(false)}}
 }
 
 // cliContext is the context a command's operation runs in: its request id

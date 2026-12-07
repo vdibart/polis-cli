@@ -9,6 +9,8 @@
 > responsible for, and what you get to choose.** Several of the things below
 > are *choices*, not facts about polis — and ⚠️ **an undocumented choice is one every operator makes
 > by accident.**
+>
+> **Scope note.** polis.pub's hosted service is not in the public repository, so the files this page names under `webapp/internal/hosted/` cannot be opened here.
 
 ---
 
@@ -121,7 +123,7 @@ boot).
 |---|---|---|
 | Default grants | none written | an idempotent boot pass gives every existing tenant a `basis: hosting-terms` grant **once**, and each signup gets one |
 | Rosie decides | for nobody | for every tenant with a live grant |
-| Settings → Rosie | ✅ works — saves the tenant's choice and says *"has not started yet"* | ✅ works |
+| The owner's switch (`POST /v1/agents/rosie`) | ✅ works — saves the tenant's choice and says *"has not started yet"* | ✅ works |
 | Catch-up | — | each tenant whose grant has not had its pass is loaded and woken, 2 s apart, and decides requests left pending (≤ 30 days, ≤ 200) |
 
 ⛔ **The switch goes on only after the discovery service understands the marker.** A marked relationship
@@ -331,7 +333,7 @@ that fail — which erases real rotations and turns a detected tamper into a cle
 
 | Channel | Speaks as | For | Status |
 |---|---|---|---|
-| `patrol.*` `medic.*` `judge.*` `clerk.*` `chaplain.*` `reaper.*`, plus the hosted service's own `custody.*`, `agent.*` and `actor.*` — see [the actors](../../general/concepts/actors.md) | **each actor, by name** | **you** | ✅ **shipped** |
+| `patrol.*` `medic.*` `judge.*` `clerk.*` `chaplain.*` `reaper.*` `jester.*`, plus the hosted service's own `custody.*`, `agent.*` and `actor.*` — see [the actors](../../general/concepts/actors.md) | **each actor, by name** | **you** | ✅ **shipped** |
 | **actions-on-your-behalf** | ⭐ **one voice, always** | **the tenant** | 🔧 **design** |
 
 ⭐ **Why they are separate, and why only one of them consolidates.** You need to know it was *Medic*
@@ -392,7 +394,7 @@ whether your monitoring is honest.
 | **Judge** | ✅ | ⛔ **nothing.** Hosted-only |
 | **Clerk / Chaplain** | ✅ | ⛔ nothing |
 | **Reaper** | ✅ | ⛔ nothing — no accounts to reap |
-| **Rosie** | ✅ under each tenant's grant | ✅ **the same decisions**, in the webapp (`polis serve`), once the self-hoster issues their own Rosie grant (Settings → Rosie) — nothing is issued for them |
+| **Rosie** | ✅ under each tenant's grant | ✅ **the same decisions**, in the webapp (`polis serve`), once the self-hoster issues their own Rosie grant (`POST /v1/agents/rosie`) — nothing is issued for them |
 
 ⛔ **Say the Judge gap plainly rather than letting someone infer it.** Every verification Signet adds
 lands in Judge, and Judge is hosted-only. A self-hoster runs the same code, signs the same artifacts,
@@ -473,7 +475,7 @@ deciding anything.**
 | Lever | What it governs | ⚠️ What it does not |
 |---|---|---|
 | **Your hosting terms** | conduct | nothing automatic — it is a document, not a switch |
-| **The signup path** | who gets in. **A per-IP limiter applies** — 3 requests/hour, shared with the auth endpoints, keyed on the Fly-provided client IP | conduct — it limits how fast requests arrive, not what anyone does |
+| **The signup path** | who gets in. **A per-IP limiter applies** — 3 requests/hour, shared with the auth endpoints, keyed on the client IP Fly reports (or, when that is a Cloudflare edge, the visitor Cloudflare names) | conduct — it limits how fast requests arrive, not what anyone does |
 | **Handle policy** (`hosted/handle_policy.go`) | which handles may be claimed | conduct — it is a name blocklist |
 | **Reaper** | **inactivity** — day-7 reminder, day-14 reap of unverified accounts | ⛔ **not conduct, and not rate.** Do not reach for it here |
 | **DS operator policies** (`deny all from all at <domain>`) | what **your DS** will ingest and index | ⛔ **not what a site publishes.** Blocking a domain at the DS removes it from your index; the site stays up and stays readable |

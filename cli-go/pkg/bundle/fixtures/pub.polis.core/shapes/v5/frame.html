@@ -37,7 +37,7 @@
 <link rel="stylesheet" href="/styles.css?v={{v5_version}}">
 <script src="/v5.js?v={{v5_version}}" defer></script>
 </head>
-<body class="v5{{body_class}}" data-sec="{{section}}" data-site="{{site_domain}}">
+<body class="v5{{body_class}}" data-sec="{{section}}" data-site="{{site_domain}}"{{body_attrs}}>
 
 <header class="topbar">
   <!-- Whose site this is: the author's mark and handle, top left. Either goes home: the site's front page. -->
@@ -52,11 +52,16 @@
 {{site_h1}}{{cards}}
 </main>
 
+<!-- The footer (spec 3.8): terms · verify … a polis site. On polis.pub, nav.js adds "join" at the
+     lower left for a stranger and "privacy" after terms: both are the host's, so a self-hosted site
+     shows neither. verify opens validate.polis.pub on this site; "a polis site" opens polis.pub/gather,
+     the public door to all of polis (the latest from everyone, and who is writing), from every site,
+     self-hosted ones included. -->
 <footer class="foot">
-  <a href="/license">terms of use</a>
-  <a href="/.well-known/polis">check the signatures</a>
+  <a class="terms" href="/license">terms</a>
+  <a class="verify" href="https://validate.polis.pub/?url={{site_domain}}" rel="noopener">verify</a>
   <span class="spacer"></span>
-  <span class="made">a <b>polis</b> site</span>
+  <span class="made"><a href="https://polis.pub/gather" title="The latest from all of polis">a <b>polis</b> site</a></span>
 </footer>
 <!-- A signed-in visitor's way home, floating at the lower left, which polis.pub fills (nav.js); never
      the owner's on their own site. The tag must open exactly so; the server finds it by that. -->

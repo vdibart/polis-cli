@@ -117,7 +117,7 @@ func TestCommentCreateWritesAndSendsInOneStep(t *testing.T) {
 		t.Fatalf("create = %d %v", code, out)
 	}
 	meta, _ := out["comment"].(map[string]any)
-	if meta == nil || meta["id"] == "" || meta["in_reply_to"] != "https://alice.example/posts/20261113/hello.md" {
+	if meta == nil || meta["id"] == "" || meta["in_reply_to"] != "https://alice.example/content/pub.polis.core/post/20261113/hello.md" { // the signed source, never a page address
 		t.Fatalf("comment = %v", out["comment"])
 	}
 	if out["sent"] != false || out["send_error"] == nil {

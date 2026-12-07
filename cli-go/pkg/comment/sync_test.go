@@ -140,7 +140,7 @@ Great post!
 		},
 	}
 
-	result, err := SyncFromEvents(storage.At(dataDir), "https://alice.com", events, nil)
+	result, err := SyncFromEvents(storage.At(dataDir), "https://alice.com", events, nil, nil)
 	if err != nil {
 		t.Fatalf("SyncFromEvents error: %v", err)
 	}
@@ -196,7 +196,7 @@ Hi!
 		},
 	}
 
-	result, err := SyncFromEvents(storage.At(dataDir), "https://alice.com", events, nil)
+	result, err := SyncFromEvents(storage.At(dataDir), "https://alice.com", events, nil, nil)
 	if err != nil {
 		t.Fatalf("SyncFromEvents error: %v", err)
 	}
@@ -247,7 +247,7 @@ Hi!
 		},
 	}
 
-	result, err := SyncFromEvents(storage.At(dataDir), "https://alice.com", events, nil)
+	result, err := SyncFromEvents(storage.At(dataDir), "https://alice.com", events, nil, nil)
 	if err != nil {
 		t.Fatalf("SyncFromEvents error: %v", err)
 	}
@@ -260,7 +260,7 @@ Hi!
 func TestSyncFromEvents_EmptyEvents(t *testing.T) {
 	dataDir := t.TempDir()
 
-	result, err := SyncFromEvents(storage.At(dataDir), "https://alice.com", nil, nil)
+	result, err := SyncFromEvents(storage.At(dataDir), "https://alice.com", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("SyncFromEvents error: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestSyncFromEvents_EmptyBaseURL(t *testing.T) {
 		}},
 	}
 
-	result, err := SyncFromEvents(storage.At(dataDir), "", events, nil)
+	result, err := SyncFromEvents(storage.At(dataDir), "", events, nil, nil)
 	if err != nil {
 		t.Fatalf("SyncFromEvents error: %v", err)
 	}

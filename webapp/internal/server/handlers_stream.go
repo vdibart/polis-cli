@@ -34,7 +34,6 @@ package server
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,6 +52,7 @@ import (
 	"github.com/vdibart/polis-cli/cli-go/pkg/feed"
 	"github.com/vdibart/polis-cli/cli-go/pkg/following"
 	"github.com/vdibart/polis-cli/cli-go/pkg/metadata"
+	"github.com/vdibart/polis-cli/cli-go/pkg/pagecursor"
 	"github.com/vdibart/polis-cli/cli-go/pkg/publish"
 	"github.com/vdibart/polis-cli/cli-go/pkg/render"
 	"github.com/vdibart/polis-cli/cli-go/pkg/sitecheck"
@@ -176,6 +176,16 @@ type streamItemResponse struct {
 	// snake_case (bg/fg/border/border_w/pattern/pattern_color) to match the
 	// JS buildAvatar consumer.
 	AuthorAvatar *render.AvatarConfig `json:"author_avatar,omitempty"`
+
+	// MoreFromSite: with per_site=1 (all posts from all polis, one card per
+	// site), how many more of this site's posts are among the latest read.
+	MoreFromSite int `json:"more_from_site,omitempty"`
+
+	// OpeningHTML is the words a folded v5 card shows for one of the site's
+	// own posts or comments (render.V5FoldedOpening, the server's own folded
+	// card's), for the v5 shape's script to put in a card it loads as the
+	// reader scrolls. Own content only.
+	OpeningHTML string `json:"opening_html,omitempty"`
 }
 
 // blessedCommentResponse is the JSON shape the stream emits per blessed
@@ -242,6 +252,8 @@ type commentThreadEnrichment struct {
 func toStreamItemResponses(items []feed.CachedFeedItem, enrich map[string]commentThreadEnrichment, postComments map[string][]blessedCommentResponse, titleRedundant map[string]bool, sourcePaths map[string]string, postBodies map[string]string, authorAvatars map[string]*render.AvatarConfig) []streamItemResponse {
 	out := make([]streamItemResponse, len(items))
 	for i, it := range items {
+		// An excerpt stored before excerptText existed may carry markup.
+		it.Excerpt = excerptText(it.Excerpt)
 		resp := streamItemResponse{
 			CachedFeedItem: it,
 			// StripYear: the v4 stream drops the per-entry year (year-markers
@@ -296,6 +308,24 @@ func toStreamItemResponses(items []feed.CachedFeedItem, enrich map[string]commen
 		out[i] = resp
 	}
 	return out
+}
+
+// stampOpenings gives each of the site's own posts and comments on a page the
+// words its folded v5 card shows (OpeningHTML), read from its source file.
+// An item whose source cannot be read goes without; the script then keeps
+// what the item's page carries.
+func (s *Server) stampOpenings(out []streamItemResponse) {
+	for i := range out {
+		it := &out[i]
+		if it.SourcePath == "" || (it.Type != "post" && it.Type != "comment") {
+			continue
+		}
+		raw, err := s.Site().Store().Get(context.Background(), filepath.ToSlash(it.SourcePath))
+		if err != nil {
+			continue
+		}
+		it.OpeningHTML = render.V5FoldedOpening(string(raw), it.Type == "comment")
+	}
 }
 
 // buildAuthorAvatars resolves the avatar config for every CROSS-AUTHOR entry
@@ -374,15 +404,15 @@ func (s *Server) buildAuthorAvatars(items []feed.CachedFeedItem) map[string]*ren
 // DMs are owner-private under this same model — only the owner's session
 // can reach the tenant's polis-server in the first place.
 //
-// Cursor format: base64-encoded JSON {"after_published": "ISO8601"} (newest
-// order) or {"before_published": "ISO8601"} (oldest order). Stable under
+// Cursor format: pagecursor's, base64url JSON {"before","beforeId"} (newest
+// order) or {"after","afterId"} (oldest order). Stable under
 // concurrent feed writes — new items inserted at the top don't shift older
 // pages because pagination is published-timestamp-anchored, not offset-
 // anchored.
 
 const (
-	defaultStreamLimit = 50
-	maxStreamLimit     = 200
+	defaultStreamLimit = pagecursor.DefaultLimit
+	maxStreamLimit     = pagecursor.MaxLimit
 	// maxStreamWindowDays caps the look-back window the server is willing
 	// to scan, regardless of what the client asks for. `time=all` and any
 	// window larger than this get clamped down. The point is to bound the
@@ -427,38 +457,15 @@ var validStreamTimes = map[string]time.Duration{
 	"all": 0, // sentinel: no time filter
 }
 
-// streamCursor encodes pagination state. Anchored on the last item's
-// published timestamp so new items at the top of the feed don't disturb
-// pagination of older pages. Includes a per-item ID tiebreaker so items
-// sharing a timestamp at the page boundary (batch publishes, concurrent
-// writes landing in the same RFC3339 second) don't get dropped or
-// double-included.
-type streamCursor struct {
-	BeforePublished string `json:"before,omitempty"`   // newest-first: next page items published BEFORE this
-	BeforeID        string `json:"beforeId,omitempty"` // tiebreaker for items at exactly BeforePublished
-	AfterPublished  string `json:"after,omitempty"`    // oldest-first: next page items published AFTER this
-	AfterID         string `json:"afterId,omitempty"`  // tiebreaker for items at exactly AfterPublished
-}
+// streamCursor encodes pagination state: the API's one paging contract
+// (pagecursor), shared with the posts list. Anchored on the last item's
+// published timestamp with a per-item ID tiebreaker, so items sharing a
+// timestamp at the page boundary are neither dropped nor repeated.
+type streamCursor = pagecursor.Cursor
 
-func encodeStreamCursor(c streamCursor) string {
-	b, _ := json.Marshal(c)
-	return base64.RawURLEncoding.EncodeToString(b)
-}
+func encodeStreamCursor(c streamCursor) string { return pagecursor.Encode(c) }
 
-func decodeStreamCursor(s string) (streamCursor, error) {
-	var c streamCursor
-	if s == "" {
-		return c, nil
-	}
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil {
-		return c, fmt.Errorf("decode cursor: %w", err)
-	}
-	if err := json.Unmarshal(b, &c); err != nil {
-		return c, fmt.Errorf("parse cursor: %w", err)
-	}
-	return c, nil
-}
+func decodeStreamCursor(s string) (streamCursor, error) { return pagecursor.Decode(s) }
 
 // handleStreamItems implements GET /api/v1/stream/items.
 func (s *Server) handleStreamItems(w http.ResponseWriter, r *http.Request) {
@@ -886,7 +893,7 @@ func (s *Server) handleStreamItems(w http.ResponseWriter, r *http.Request) {
 			items = s.populateCommentCountsAndOptionallyFilter(items, withParam == "comments")
 		}
 	} else {
-		// These scopes read the network feed cache (all-polis unions it), which
+		// These scopes read the network feed cache (all-polis too), which
 		// on a backend that starts on request nothing else refills
 		// (sync_on_request.go).
 		s.syncNetworkOnRequest()
@@ -905,36 +912,13 @@ func (s *Server) handleStreamItems(w http.ResponseWriter, r *http.Request) {
 			writeStreamError(w, http.StatusInternalServerError, "failed to load items")
 			return
 		}
-		// scope=all-polis: union with the network cache so followed-
-		// author content shows up alongside the global feed. The
-		// global feed cache is populated by syncFeedScoped (24h
-		// rolling, no actor filter) and the network feed cache is
-		// populated by the unified sync handler (feedSyncHandler,
-		// followed-author filter). Without this union, scope=all-polis
-		// returned ONLY global content — even though "all polis"
-		// semantically includes the user's network. Dedup by item ID.
+		// scope=all-polis has read the network cache, with no author
+		// filter (streamCacheForScope). The plain "latest from all polis"
+		// never reaches here: it reads the discovery service
+		// (pql_all_polis.go). What does (a search, a modifier) answers
+		// from what the site holds, plus, for a post search, the
+		// discovery service's titles.
 		if scopeKind == "all-polis" {
-			netCM := s.feedCacheForScope("network")
-			netOpts := opts
-			netOpts.AuthorDomains = nil // no per-author filter on the network cache
-			netItems, netErr := netCM.ListFiltered(netOpts)
-			if netErr == nil && len(netItems) > 0 {
-				seen := make(map[string]struct{}, len(items))
-				for _, it := range items {
-					seen[it.ID] = struct{}{}
-				}
-				for _, it := range netItems {
-					if _, dup := seen[it.ID]; !dup {
-						items = append(items, it)
-						seen[it.ID] = struct{}{}
-					}
-				}
-			}
-			// netErr is non-fatal — global cache content still
-			// returns; log for ops visibility.
-			if netErr != nil {
-				s.LogDebug("stream items: network-cache union failed for all-polis: %v", netErr)
-			}
 			// ⭐ A search for posts on all of polis asks the discovery
 			// service, which holds every registered post's title, whoever
 			// wrote it and however old: the caches above hold only recent
@@ -955,7 +939,9 @@ func (s *Server) handleStreamItems(w http.ResponseWriter, r *http.Request) {
 		// into "new comments from my network by date" and looked like
 		// the network filter wasn't working. Strip those at request
 		// time so own comments only appear under scope=me.
-		if scopeKind == "my-network" || scopeKind == "all-polis" || scopeKind == "my-mutuals" {
+		// ⭐ All polis is the exception: it includes the owner's own site, so
+		// a search of all polis finds the owner's posts too.
+		if scopeKind == "my-network" || scopeKind == "my-mutuals" {
 			filtered := items[:0]
 			for _, it := range items {
 				if it.AuthorDomain == myDomain {
@@ -1210,6 +1196,9 @@ func (s *Server) handleStreamItems(w http.ResponseWriter, r *http.Request) {
 	if isOwnSurface && (feedType == "post" || feedType == "") {
 		s.stampWaiting(r, out)
 	}
+	if isOwnSurface {
+		s.stampOpenings(out)
+	}
 	resp := map[string]interface{}{
 		"items": out,
 	}
@@ -1401,6 +1390,10 @@ func (s *Server) handleStreamItemsProfiles(w http.ResponseWriter, r *http.Reques
 		if items == nil {
 			items = []profileItem{}
 		}
+		// ⭐ The discovery service's latest post is not the site's word: every
+		// read shows the site's own, from the cache (a read never fetches).
+		s.withSitesLatestPosts(r.Context(), items)
+		s.withProfileAvatars(items)
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		resp := map[string]interface{}{
@@ -1451,6 +1444,10 @@ func (s *Server) handleStreamItemsProfiles(w http.ResponseWriter, r *http.Reques
 	if items == nil {
 		items = []profileItem{}
 	}
+	if asksSitesLatest(r) {
+		s.withSitesLatestPosts(r.Context(), items)
+	}
+	s.withProfileAvatars(items)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -1790,14 +1787,18 @@ func parseStreamScope(scope string) (string, string, error) {
 // streamCacheForScope returns the feed cache + filter options matching
 // the requested scope. Translates the v4-stream scope vocabulary
 // (my / my-network / all-polis / @handle) into the existing feed-cache
-// scope keys (me / network / global / per-author filter). Delegates to
+// scope keys (me / network / per-author filter). Delegates to
 // the existing feedCacheForScope/feedFilterForScope helpers where
 // possible so any future refinement (additional filter dimensions on
 // "me", scope-specific cache pruning, etc.) flows through automatically.
 func (s *Server) streamCacheForScope(kind, arg string) (*feed.CacheManager, feed.FilterOptions, error) {
 	switch kind {
 	case "all-polis":
-		return s.feedCacheForScope("global"), s.feedFilterForScope("global"), nil
+		// ⛔ Never the "global" feed cache: nothing has written it since its
+		// sync was removed, so it holds only what it had then. All polis is
+		// read from the discovery service where it can be (pql_all_polis.go);
+		// here it is what the site holds, the network cache, unfiltered.
+		return s.feedCacheForScope("network"), feed.FilterOptions{}, nil
 	case "my-network":
 		return s.feedCacheForScope("network"), s.feedFilterForScope("network"), nil
 	case "my-mutuals":
@@ -1955,7 +1956,85 @@ func (s *Server) computeMutualsSetUncached() map[string]bool {
 // (post/ -> posts/, comment/ -> comments/, .md -> .html). The resulting
 // URL is path-only ("/posts/...") matching feed-cache items, so the
 // before_url cursor lookup compares apples to apples.
+//
+// ⭐ The answer is cached per site and per feedType, and kept while the public
+// index is unchanged (its size and modification time, as the store reports
+// them). Every write that changes what this reads (a publish, republish,
+// unpublish or comment) rewrites the index, so the next request sees it. Where
+// the store reports no modification time, nothing is cached. Without the cache,
+// every own-site read parsed every source file the index names: on a site of
+// ~3,300 posts that was ~115 ms a request at the median.
 func (s *Server) loadOwnContentAsFeedItems(feedType string) ([]feed.CachedFeedItem, map[string]string, error) {
+	info, statErr := s.Site().Store().Stat(context.Background(), ownIndexKey)
+	// ⛔ An index changed less than ownContentSettle ago is never cached or
+	// served from cache: file times are coarse (a few ms on Linux), so a
+	// second same-size write in the same tick would look unchanged. Once the
+	// time is settled, any later write carries a later time (git's "racy
+	// timestamp" rule).
+	cacheable := statErr == nil && !info.ModTime.IsZero() && time.Since(info.ModTime) > ownContentSettle
+	if cacheable {
+		s.ownContentMu.Lock()
+		if c := s.ownContent; c != nil && c.size == info.Size && c.mod.Equal(info.ModTime) {
+			if r, ok := c.byType[feedType]; ok {
+				s.ownContentMu.Unlock()
+				return r.copyOut()
+			}
+		}
+		s.ownContentMu.Unlock()
+	}
+	items, paths, err := s.buildOwnContentFeedItems(feedType)
+	if err != nil || !cacheable {
+		return items, paths, err
+	}
+	r := ownContentResult{items: items, paths: paths}
+	s.ownContentMu.Lock()
+	if c := s.ownContent; c == nil || c.size != info.Size || !c.mod.Equal(info.ModTime) {
+		s.ownContent = &ownContentCache{size: info.Size, mod: info.ModTime, byType: map[string]ownContentResult{}}
+	}
+	// Stored under the stat taken BEFORE the read: if the index changed in
+	// between, the next request's stat differs and reads again.
+	s.ownContent.byType[feedType] = r
+	s.ownContentMu.Unlock()
+	return r.copyOut()
+}
+
+// ownContentSettle is how long after its last change the index's time is
+// trusted to tell one state from the next.
+const ownContentSettle = 2 * time.Second
+
+// ownIndexKey is the public index loadOwnContentAsFeedItems reads (the same key
+// metadata.LoadPublicIndex reads).
+var ownIndexKey = metadata.BundleContentDir + "/" + metadata.PublicIndexFilename
+
+// ownContentCache is the cached answer of loadOwnContentAsFeedItems, valid for
+// one state of the public index.
+type ownContentCache struct {
+	size   int64
+	mod    time.Time
+	byType map[string]ownContentResult
+}
+
+type ownContentResult struct {
+	items []feed.CachedFeedItem
+	paths map[string]string
+}
+
+// copyOut hands a caller its own copies: callers append to, sort and edit the
+// items, so the cached slice and map are never given out. CachedFeedItem holds
+// only values, so copying the slice copies every item.
+func (r ownContentResult) copyOut() ([]feed.CachedFeedItem, map[string]string, error) {
+	items := make([]feed.CachedFeedItem, len(r.items))
+	copy(items, r.items)
+	paths := make(map[string]string, len(r.paths))
+	for k, v := range r.paths {
+		paths[k] = v
+	}
+	return items, paths, nil
+}
+
+// buildOwnContentFeedItems is loadOwnContentAsFeedItems without the cache: it
+// reads the index and every source it names.
+func (s *Server) buildOwnContentFeedItems(feedType string) ([]feed.CachedFeedItem, map[string]string, error) {
 	entries, err := metadata.LoadPublicIndex(s.Site())
 	if err != nil {
 		return nil, nil, err

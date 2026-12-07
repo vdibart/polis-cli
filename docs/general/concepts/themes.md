@@ -3,6 +3,8 @@
 *For* [Developers](../../README.md#building-on-polis) · [Writers](../../README.md#writing-on-polis) · [Contributors](../../README.md#contributing-to-polis) — *About* [Content](../README.md#content) — *Kind* [Concept](../../README.md#kinds-of-page) — *Component* [Webapp](../../webapp/README.md) — *See also* [reference](../../cli/user/templating.md) · no spec yet · [guide](../guides/themes.md)
 
 > Part of the foundation set: [bundles](bundles.md), [content types](content-types.md), [shapes](shapes.md), **themes** (this doc). See [architecture.md](architecture.md) for the four-surface map. For the deep reference, see [content-system.md](content-system.md).
+>
+> **Scope note.** polis.pub's hosted service is not in the public repository, so the files this page names under `webapp/internal/hosted/` cannot be opened here. The nav script is public as served (`https://polis.pub/nav.js`), and the [widget and nav tour](../../handbook/foreign-site-widget.md) walks it.
 
 A **theme** is the *presentation layer* — the CSS (and optionally a small number of template overrides) that decides how a site **looks**. Themes sit on top of [shapes](shapes.md): the shape decides *what* gets rendered; the theme decides *how* it appears.
 
@@ -31,7 +33,7 @@ The `pub.polis.core` bundle ships these themes (declared in `DefaultCoreBundle`,
 Two more rules shape that list:
 
 - **The picker is shape-aware.** A theme only appears for a site whose active shape is in its `compatible_shapes`, which is why `studio13` and `studio13-nk` can share one label: a given site only ever sees one of them.
-- **`sols` and `stardust` are reserved.** `sols` is the logged-out landing theme on `polis.pub`; `stardust` is reserved for one system site. The webapp refuses to set either as a personal theme (`reservedThemes`, `webapp/internal/server/handlers.go`), so picking a personal theme always produces a visible shift from the system chrome. An operator can still put a site on one by editing its registry.
+- **`sols` and `stardust` are reserved.** `sols` is the logged-out landing theme on `polis.pub`; `stardust` is reserved for one system site. A theme switch refuses either as a personal theme (`reservedThemes`, `cli-go/pkg/theme/loader.go`, checked in `cli-go/pkg/ops/theme_switch.go`), as it does the Elwood pair, so picking a personal theme always produces a visible shift from the system chrome. An operator can still put a site on one by editing its registry.
 
 `_shared` is not a theme anyone picks: it holds the structural CSS common to the themes, and each theme's file overrides only what is distinctive.
 
@@ -41,11 +43,14 @@ Two more rules shape that list:
 
 ```
 .polis/bundles/pub.polis.core/themes/<name>/
-├── <name>.css          # the stylesheet (required)
+├── v5.json             # the v5 shape's tokens (a v5 theme's one definition)
+├── <name>.css          # the stylesheet for the blog and stream shapes
 └── post.html           # optional: a per-template override (blog shape)
 ```
 
-For a CSS-only theme, that's it — one file. Themes that need structural changes (different page anatomy, alternate post-item layout) ship template overrides alongside the CSS:
+A theme for the v5 shape alone (`daryl`, the Elwood pair) is its `v5.json` and nothing else.
+
+For a CSS-only theme, that's it — no templates. Themes that need structural changes (different page anatomy, alternate post-item layout) ship template overrides alongside the CSS:
 
 | Theme | Overrides |
 |---|---|
@@ -75,6 +80,19 @@ own tokens over its theme's (`site.set_tokens`). The two sets of variables below
 
 They never change the space between a card's first row and the words under its mark, the mark's distance from
 those words, or the frame (the top bar, the menu's box height, the column).
+
+**The action tokens** colour the one content class, `action`: a link a writer marks as something to do
+(`<a class="action" href="…">Tip me</a>`), which the v5 shape draws as a pill inside what people wrote. They were
+added in token contract version 2.
+
+| Token | Values (default first) | What it changes |
+|---|---|---|
+| `action` | site (the filled-button colour: the site colour darkened until `ink` reads on it) · a colour | the pill's fill |
+| `action-ink` | ink · a colour | the pill's text; the contrast check needs 4.5:1 against `action` |
+
+A theme sets them in its `v5.json` like any token. An owner sets them for their own site through the site's tokens
+(`/v1/site/tokens`, MCP `site_set_tokens`); the enhance page has no setting for them. Nothing a writer puts in a post
+can colour the pill: `style` is removed from every body.
 
 There are **two** sets of variables, and they belong to different layers.
 

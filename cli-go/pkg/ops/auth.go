@@ -42,6 +42,10 @@ type APIKey struct {
 	// ⚠️ So a build older than scopes reads a scoped key as a full one; scoped
 	// keys are only safe on an instance running a build that knows them.
 	Scopes []string `json:"scopes,omitempty"`
+	// Reader marks a reader's widget token presented at /v1 (never stored):
+	// the site owner's own credential for commenting and following from a page
+	// elsewhere, scoped, carrying no grant, its acts never marked.
+	Reader bool `json:"-"`
 	// Bound is the one path the key works at ("/mcp"), or ""
 	// for anywhere its scopes allow. ⭐ One key per MCP endpoint means a
 	// connection limited to one part of the site cannot be replayed at

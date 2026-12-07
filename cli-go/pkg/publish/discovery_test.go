@@ -177,7 +177,7 @@ func TestRegisterPost_WithExplicitConfig(t *testing.T) {
 	DiscoveryURL = ""
 	BaseURL = ""
 
-	cfg := &DiscoveryConfig{
+	cfg := &Config{
 		DiscoveryURL: "https://ds.polis.pub",
 		BaseURL:      "https://alice.polis.pub",
 	}

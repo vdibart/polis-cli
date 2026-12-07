@@ -33,6 +33,13 @@ On polis she is `alice.polis.pub` (default managed hosting), or `alice.otherpoli
 
 Concretely, on day one, with no network at all, this gives you a website you own outright — your writing, your identity, your archive, as plain files on a domain no company serves to you and no company can take down. That is true for a single person. Everything after this step is what happens when many people hold the same thing.
 
+**What "you own it" means on polis, exactly:**
+
+1. **It's signed with your key**, so it is provably yours wherever a copy ends up.
+2. **You can take it with you**: download your whole site, and it runs anywhere.
+3. **Anything you build can read it**: your posts are published as plain files, with no API key and no permission needed.
+4. **You can show it anywhere, and prove the real copy is yours**: your own website can display it, authorised by you and witnessed independently. That proves which copy is yours; it does not stop anyone copying what you publish.
+
 ## Step two — put it within everyone's reach
 
 An identity only matters if ordinary people can actually hold it. So a key and a domain have to be as easy to come by as an email address — no server to run, nothing to configure, no cryptography to understand. That is what the hosted on-ramp, `polis.pub`, is for: the easy first address, a showcase and a waypoint, never the destination. The destination is the protocol itself, and, when you want it, a domain of your own.

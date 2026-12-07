@@ -208,6 +208,9 @@ func (s *Server) runUnifiedSync() SyncResult {
 		}
 	}
 
+	// Events from other sites for subscriptions about this one.
+	s.pollNetworkEvents()
+
 	// Log sync completion
 	s.LogEvent("pub.polis.sync.complete", map[string]interface{}{
 		"sync_id":           syncID,
@@ -748,7 +751,7 @@ func (h *commentStatusSyncHandler) Process(events []discovery.StreamEvent) strea
 
 	hc := s.getHookConfig()
 
-	result, err := comment.SyncFromEvents(s.Site(), baseURL, events, hc)
+	result, err := comment.SyncFromEvents(s.Site(), baseURL, events, hc, s.PrivateKey)
 	if err != nil {
 		return stream.HandlerResult{Error: err}
 	}

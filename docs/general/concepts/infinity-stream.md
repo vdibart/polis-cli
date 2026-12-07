@@ -3,6 +3,8 @@
 *For* [Developers](../../README.md#building-on-polis) · [Writers](../../README.md#writing-on-polis) — *About* [Content](../README.md#content) — *Kind* [Concept](../../README.md#kinds-of-page) — *Component* [Webapp](../../webapp/README.md) — *See also* [spec](../reference/pql.md) · [guide](../../webapp/user/user-manual.md) · [tour](../../handbook/stream-overview.md)
 
 > Builds on: [architecture.md](architecture.md), [shapes.md](shapes.md), [pql.md](../reference/pql.md). Implementation lives in the `pub.polis.shapes.v4` shape; see also [`webapp/designer/pages.md`](../../webapp/designer/pages.md) for the page model and [`webapp/designer/navigation.md`](../../webapp/designer/navigation.md) for the icon-row nav that drives it.
+>
+> **Scope note.** polis.pub's hosted service is not in the public repository, so the files this page names under `webapp/internal/hosted/` cannot be opened here. Both scripts are public as served (`https://polis.pub/nav.js`, `https://polis.pub/widget-<version>.js`), and the [widget and nav tour](../../handbook/foreign-site-widget.md) walks them.
 
 ⚠️ **This page describes the stream shape (`v4`), which is no longer supported.** polis.pub led with it until
 2026-11-22; every site there is now on the **v5** shape, and every new site starts on it. A site that still
@@ -50,23 +52,23 @@ Polis content lives in *three* viewing contexts simultaneously. The infinity str
 
 The owner POV was the full webapp SPA at `<handle>.polis.pub/_/` (the v4 app, now replaced by the v5 app). The icon-row presets are wired to PQL sentences that pull from your local site and the DS event stream. The sentence-filter widget is fully composable. Notifications surface as badge dots on the icon-row buttons. The editor is one click away (the `edit` icon).
 
-**What ran:** `index.html` + `app.js` + the v4 shape (`stream.html`, `stream.js`, `stream.css`) + `owner-extras.js` (icon-row preset wiring, dropdown menu, future inline editor and stream-item decorators). `owner-extras.js` was loaded *only* by the owner SPA — public pages never included it. `app.js`, `owner-extras.js` and the SPA's `index.html` were deleted with the v4 app; the shape's own files remain.
+**What ran:** `index.html` + `app.js` + the stream shape (`stream.html`, `stream.js`, `stream.css`) + `owner-extras.js` (icon-row preset wiring, dropdown menu, future inline editor and stream-item decorators). `owner-extras.js` was loaded *only* by the owner SPA — public pages never included it. `app.js`, `owner-extras.js` and the SPA's `index.html` were deleted with the v4 app; the shape's own files remain.
 
 ### POV 2 — Network member (you, visiting alice.polis.pub)
 
-When you visit a polis site you don't own, you're still authenticated as yourself, and you see *their* content rendered through *their* active shape — but your nav rides along on top. The hosted server patches a placeholder into the page and `webapp/internal/hosted/nav/nav.js` fills it with your icon nav, fetched from your own home server; the sentence filter still works, scoped to that handle, and takes the author's theme colours. (The comment and follow widget, `webapp/internal/hosted/widget/widget.js`, is a separate script.)
+When you visit a polis site you don't own, you're still authenticated as yourself, and you see *their* content rendered through *their* active shape — but your nav rides along on top. The hosted server patches a placeholder into the page and `webapp/internal/hosted/nav/nav.js` fills it with your icon nav, from the state of your own site that the server put into the page; the sentence filter still works, scoped to that handle, and takes the author's theme colours. (The comment and follow widget, `webapp/internal/hosted/widget/widget.js`, is a separate script.)
 
 **Why this matters.** A polis site isn't a destination you visit and leave. The infinity stream's scope vocabulary (`from <handle>`, `from my network`, `from everyone`) means the same icon presets pivot meaning by who you're looking at. The icon row is the same gesture everywhere; the sentence filter beside it is what re-aims at the site you are on.
 
 ### POV 3 — Public visitor (not logged in)
 
-A reader who isn't logged in arrives at a polis site and lands on a **PQL URL**: the bare root `<handle>.polis.pub/` redirects a browser to `<handle>.polis.pub/pql/all+posts+by+date`. The public `/pql/<sentence>` endpoint serves the infinity-stream shell (and the same path returns the standardized JSON envelope to `Accept: application/json` callers — the developer API). On a tenant the `from`/`about` clause is optional and defaults to that tenant, so `/pql/all+comments+by+date` and `/pql/all+profiles+by+name` are the public comments and profiles views. The owner-extras layer is absent — filters that require live data (unread counts, badge dots, the avatar dropdown) don't appear, and owner-relative scopes (`from me`/`from my network`) are rejected for anonymous visitors (the [scope-resolution boundary](../reference/pql.md#scope-resolution-boundary-who-resolves-what)). Scroll behavior is type-dependent: on the posts view the address bar tracks the focused post's canonical URL (share/SEO); on comments/profiles it stays on the PQL filter URL.
+A reader who isn't logged in arrives at a polis site's home page: the bare root `<handle>.polis.pub/` serves it directly, with no redirect, and the stream's views are **PQL URLs** such as `<handle>.polis.pub/pql/all+posts+by+date`. The public `/pql/<sentence>` endpoint serves the infinity-stream shell (and the same path returns the standardized JSON envelope to `Accept: application/json` callers — the developer API). On a tenant the `from`/`about` clause is optional and defaults to that tenant, so `/pql/all+comments+by+date` and `/pql/all+profiles+by+name` are the public comments and profiles views. The owner-extras layer is absent — filters that require live data (unread counts, badge dots, the avatar dropdown) don't appear, and owner-relative scopes (`from me`/`from my network`) are rejected for anonymous visitors (the [scope-resolution boundary](../reference/pql.md#scope-resolution-boundary-who-resolves-what)). Scroll behavior is type-dependent: on the posts view the address bar tracks the focused post's canonical URL (share/SEO); on comments/profiles it stays on the PQL filter URL.
 
 This was the layered model `owner-extras.js` documented at its head: **CSS converges, code diverges along file boundaries**. Every viewer got the same stream layout and theme; the *behaviors* that required ownership context (editing, blessing, filtering with live counts) gated themselves on whether `owner-extras.js` loaded.
 
 ---
 
-## How the v4 shape implements it
+## How the stream shape implements it
 
 The shape is a small set of files that ship in `pub.polis.core` and install per-tenant under `.polis/bundles/pub.polis.core/shapes/v4/`:
 

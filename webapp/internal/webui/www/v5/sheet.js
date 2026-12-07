@@ -58,19 +58,38 @@
   // republishable is whether the publish button may be pressed: there are
   // words, and an edit has changed something. ⭐ A post opened and left alone
   // is never sent again, so it keeps its bytes and its signature.
-  function republishable(mode, text, opened) {
+  function republishable(mode, text, opened, addressChanged) {
     if (!String(text).trim()) return false;
-    return mode !== 'edit' || text !== opened;
+    return mode !== 'edit' || text !== opened || !!addressChanged;
+  }
+
+  // pagePathOf is a post's address chosen by its author, from its source path
+  // ("" for the system default): a post outside a date folder, two parts or
+  // more, as the server tells them apart (postpath.FromSource).
+  function pagePathOf(path) {
+    var pre = 'content/pub.polis.core/post/';
+    var p = String(path || '').replace(/^\/+/, '');
+    if (p.indexOf(pre) !== 0 || !/\.md$/.test(p)) return '';
+    var rest = p.slice(pre.length, -3);
+    var parts = rest.split('/');
+    if (parts.length < 2 || /^[0-9]{8}$/.test(parts[0])) return '';
+    return '/' + rest;
   }
 
   // request is the /v1 call that publishes what the sheet holds. A new post
   // written in a draft names it, and the server removes the draft once the
   // post is out.
-  function request(mode, text, target, draftId) {
+  // address is the post's address as the sheet holds it: sent with a new post
+  // when given, and with an edit only when it changed ("" returns the post to
+  // the system default).
+  function request(mode, text, target, draftId, address) {
+    address = String(address || '').trim();
     if (mode === 'edit') {
       // One of the owner's comments, or a post: each by its file's path.
       var type = target.type === 'comment' ? 'comment' : 'post';
-      return { method: 'PUT', path: '/v1/content/' + type + '/' + encodeURIComponent(target.id || type), body: { path: target.path, markdown: text } };
+      var b = { path: target.path, markdown: text };
+      if (type === 'post' && address !== pagePathOf(target.path)) b.page_path = address;
+      return { method: 'PUT', path: '/v1/content/' + type + '/' + encodeURIComponent(target.id || type), body: b };
     }
     if (mode === 'reply') {
       var body = { in_reply_to: target.url, markdown: text };
@@ -79,6 +98,7 @@
     }
     var post = { markdown: text };
     if (draftId) post.draft_id = draftId;
+    if (address) post.page_path = address;
     return { method: 'POST', path: '/v1/content/post', body: post };
   }
 
@@ -299,10 +319,15 @@
       '<div class="signoff" aria-hidden="true">Yours, truly.</div></div>' +
       '<p class="sheet-err" role="alert" hidden></p>' +
       '<div class="pub-row"><button class="link unpub" type="button" hidden>unpublish</button>' +
+      '<label class="addr" hidden><span>Address</span><input class="addr-in" type="text" spellcheck="false" autocomplete="off" ' +
+      'placeholder="/posts/… (the usual address)" aria-label="The post\'s address, e.g. /writing/my-post"></label>' +
       '<button class="slim publish" type="button" disabled>Publish</button></div></div>';
     pane.insertBefore(sheet, pane.firstChild);
     var body = sheet.querySelector('.body-in'), pub = sheet.querySelector('.publish'), err = sheet.querySelector('.sheet-err');
     var unpub = sheet.querySelector('.unpub'), richBox = sheet.querySelector('.body-rich');
+    var addrRow = sheet.querySelector('.addr'), addr = sheet.querySelector('.addr-in');
+    function addressChanged() { return !addrRow.hidden && addr.value.trim() !== (state.openedAddr || ''); }
+    addr.addEventListener('input', function () { changed(); });
     richBox.inert = true;
 
     // ── the words: rich text by default, markdown by choice (field) ──
@@ -343,7 +368,7 @@
     function say(text) { err.textContent = text || ''; err.hidden = !text; }
     function changed() {
       var v = text();
-      pub.disabled = !republishable(state.mode, v, state.opened);
+      pub.disabled = !republishable(state.mode, v, state.opened, addressChanged());
       sheet.querySelector('.signoff').classList.toggle('gone', v.length > 0);
       if (!body.hidden) {
         body.style.height = 'auto';
@@ -372,6 +397,12 @@
       state.draft = draftId || '';
       pub.textContent = label(state.mode);
       unpub.hidden = !canUnpublish(state.mode, state.target);
+      // A post's address: a new post's, or the one an edited post has. Not a
+      // comment's, nor a reply's.
+      var isPost = state.mode === 'new' || (state.mode === 'edit' && (state.target || {}).type !== 'comment');
+      addrRow.hidden = !isPost;
+      addr.value = state.mode === 'edit' && isPost ? pagePathOf((state.target || {}).path) : '';
+      state.openedAddr = addr.value;
       doc.body.classList.toggle('replying', state.mode === 'reply');
       if (state.mode === 'reply') {
         sheet.querySelector('.re .k').textContent = target.self ? 'replying to yourself' : 'replying to ' + (target.site || '');
@@ -426,11 +457,11 @@
     pub.addEventListener('click', async function (e) {
       e.stopPropagation();
       var words = text();
-      if (!republishable(state.mode, words, state.opened)) return;
+      if (!republishable(state.mode, words, state.opened, addressChanged())) return;
       words = words.trim();
       pub.disabled = true;
       clearTimeout(state.saveTimer);
-      var q = request(state.mode, words, state.target || {}, state.mode === 'new' ? state.draft : '');
+      var q = request(state.mode, words, state.target || {}, state.mode === 'new' ? state.draft : '', addrRow.hidden ? '' : addr.value);
       var r = q.method === 'PUT' ? await api.put(q.path, q.body) : await api.post(q.path, q.body);
       if (!r.ok) { say(r.error); pub.disabled = false; return; }
       var mode = state.mode;
@@ -477,7 +508,7 @@
     return { method: 'POST', path: '/v1/content/post/actions/unpublish', body: { path: target.path } };
   }
 
-  var sheet = { label: label, field: field, editorAddress: editorAddress, format: format, republishable: republishable, request: request, create: create, canUnpublish: canUnpublish, unpublishRequest: unpublishRequest };
+  var sheet = { label: label, field: field, editorAddress: editorAddress, format: format, republishable: republishable, request: request, create: create, canUnpublish: canUnpublish, unpublishRequest: unpublishRequest, pagePathOf: pagePathOf };
   root.PolisV5Sheet = sheet;
   if (typeof module !== 'undefined' && module.exports) module.exports = sheet;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -114,8 +114,10 @@ func (h *FeedHandler) postEventToItem(evt discovery.StreamEvent) FeedItem {
 	if published == "" {
 		published = evt.Timestamp
 	}
+	previous, _ := evt.Payload["previous_url"].(string)
 
 	return FeedItem{
+		PreviousURL:  previous,
 		Type:         "post",
 		EventType:    evt.Type,
 		Title:        title,

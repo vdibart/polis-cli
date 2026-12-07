@@ -13,4 +13,8 @@ type FeedItem struct {
 	AuthorDomain string `json:"author_domain"`
 	TargetURL    string `json:"target_url,omitempty"`
 	TargetDomain string `json:"target_domain,omitempty"`
+	// PreviousURL is where a post was before its author moved it (a
+	// republish's previous_url): the cache moves its item rather than adding
+	// a second one.
+	PreviousURL string `json:"previous_url,omitempty"`
 }

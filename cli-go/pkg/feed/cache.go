@@ -539,8 +539,10 @@ func (cm *CacheManager) MergeItemsResult(items []FeedItem) (MergeResult, error) 
 
 	// Build ID map of existing items
 	idMap := make(map[string]struct{}, len(existing))
-	for _, item := range existing {
+	at := make(map[string]int, len(existing))
+	for i, item := range existing {
 		idMap[item.ID] = struct{}{}
+		at[item.ID] = i
 	}
 
 	// Add new items, tracking their IDs
@@ -550,6 +552,23 @@ func (cm *CacheManager) MergeItemsResult(items []FeedItem) (MergeResult, error) 
 		id := ComputeItemID(item.AuthorURL, item.URL)
 		if _, exists := idMap[id]; exists {
 			continue
+		}
+		// A post its author moved: the item already held at the old address
+		// moves to the new one (keeping whether it was read), not a second item.
+		if item.PreviousURL != "" {
+			if i, ok := at[ComputeItemID(item.AuthorURL, item.PreviousURL)]; ok && existing[i].ID != id {
+				delete(idMap, existing[i].ID)
+				existing[i].ID, existing[i].URL = id, item.URL
+				if item.Title != "" {
+					existing[i].Title = item.Title
+				}
+				if item.Hash != "" {
+					existing[i].Hash = item.Hash
+				}
+				idMap[id] = struct{}{}
+				at[id] = i
+				continue
+			}
 		}
 		// Normalize published timestamp to ISO 8601
 		published := item.Published

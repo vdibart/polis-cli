@@ -6,7 +6,7 @@
 
 > A higher-order tour. Knits together what's happening on the polis.pub stream-screen — the filter widget, the URL behavior, the live data appearing from across the network, the design choices behind it all. Points down into the two deep tours ([url-as-filter](url-as-filter.md), [ds-to-stream](ds-to-stream.md)) for the file-level walks, and out to the [PQL spec](../general/reference/pql.md), the [infinity stream concept doc](../general/concepts/infinity-stream.md), and the [DS architecture](../ds/developer/stream-architecture.md) for the philosophy and protocol layers.
 >
-> **Scope note.** The Discovery Service source is not in the public repository. The DS-side files named here (`stream.ts`, `counts.ts`) describe behaviour that the [DS API reference](../ds/developer/api-reference.md) and the [stream architecture doc](../ds/developer/stream-architecture.md) specify in full. The webapp and CLI files named here are in this repository.
+> **Scope note.** The discovery service and polis.pub's hosted service are not in the public repository, so the files this tour names under `discovery-service/` (such as `stream.ts` and `counts.ts`) and `webapp/internal/hosted/` cannot be opened here. The [DS API reference](../ds/developer/api-reference.md) and the [stream architecture doc](../ds/developer/stream-architecture.md) specify the discovery service's behaviour in full, and the hosted nav script is public as served (`https://polis.pub/nav.js`). The other webapp and CLI files named here are in this repository.
 >
 > **Start here if** you've poked around polis.pub and want one explanation that ties together "the filter," "the stream," "the URL," and "the network." Then follow the spokes that interest you.
 

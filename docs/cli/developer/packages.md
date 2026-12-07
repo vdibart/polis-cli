@@ -2,6 +2,8 @@
 
 *For* [Contributors](../../README.md#contributing-to-polis) · [Developers](../../README.md#building-on-polis) — *Kind* [Reference](../../README.md#kinds-of-page) — *Component* [CLI](../README.md) — *Code* [`cli-go/pkg`](../../../cli-go/pkg)
 
+> **Scope note.** polis.pub's hosted service and its background actors are not in the public repository, so the files this page names under `webapp/internal/hosted/`, `webapp/cmd/patrol/` and `webapp/cmd/medic/`, and the actor packages `cli-go/pkg/patrol/`, `cli-go/pkg/medic/`, `cli-go/pkg/judge/`, `cli-go/pkg/clerk/`, `cli-go/pkg/chaplain/`, `cli-go/pkg/tenantguard/` and `cli-go/pkg/cache/upkeep/`, cannot be opened here. [The actors](../../general/concepts/actors.md) describes what each does.
+
 The Go CLI (`cli-go/`) provides importable packages used by both the CLI binary and the webapp.
 
 ## Package Hierarchy
@@ -24,6 +26,7 @@ All core packages live in `cli-go/pkg/`. Grouped by concern:
 | `actor/` | An operator's actor registry — sign, countersign, the actors' local `Guard`, and the stranger's check `CheckAction` behind `polis actor verify <action>` |
 | `dm/` | Direct message encryption, storage, send/receive pipeline |
 | `metadata/` | Content index entry type + append/update/remove (`index.jsonl`) |
+| `postpath/` | A post's path: the address its author chose for it, and where its signed source lives |
 | `index/` | Rebuilding the content index — **the one implementation**; `polis rebuild` and Tailor's `index-rebuild` both call it |
 | `version/` | Version history parsing/reconstruction |
 | `draft/` | The owner's unfinished posts: private, unsigned markdown under `.polis`, saved, updated by id and discarded |
@@ -40,6 +43,8 @@ All core packages live in `cli-go/pkg/`. Grouped by concern:
 | `clone/` | Remote site cloning |
 | `cache/` | Isolated, non-canonical local mirrors of foreign content (the verified copy of a blessed comment) |
 | `httppool/` | Shared outbound HTTP client / pooling |
+| `netguard/` | An HTTP client for fetching addresses someone else chose, refusing the server's own network |
+| `sitelatest/` | A cache of each polis site's latest post, as the site itself says |
 | `resolve/` | URL → canonical handle/site resolution |
 | **Rendering / bundles** | |
 | `render/` | Markdown to HTML + page rendering |
@@ -62,6 +67,9 @@ All core packages live in `cli-go/pkg/`. Grouped by concern:
 | `privatepath/` | The one declared list of names a site must never serve, and its exceptions |
 | `publicfile/` | The one rule for which of a site's files a reader may fetch: what the server answers and what a remote deploy publishes |
 | `csp/` | The Content-Security-Policy a site's public pages are served with |
+| `projection/` | A site's remote projections: websites that display the site, each authorised by the site and confirmed by the website |
+| `displaycheck/` | Validates a display website (a website that is not a polis site but shows one) |
+| `sitedisplay/` | Which polis sites have a display website, so a page can name and link a site by its display domain |
 | **Deployment and instance** | |
 | `mode/` | The four ways an instance can be deployed (`local`, `remote-client-signed`, `remote-server-signed`, `custodied`): the value and nothing else |
 | `capability/` | What an instance can do, derived from its mode and published as a versioned descriptor |
@@ -77,6 +85,8 @@ All core packages live in `cli-go/pkg/`. Grouped by concern:
 | `apidesc/` | The site API's description (OpenAPI 3.1 at `/v1/openapi.json`), generated from the operations each handler declares |
 | `mcpgen/` | Turns that description into MCP tools (`polis mcp`, an instance's `/mcp`, polis.pub's hosted MCP) |
 | `connection/` | The owner's grant to an agent that connects to the API |
+| `dispatch/` | The site's event dispatcher: records what happened on the site, matches it against the site's subscriptions (webhooks, the event log behind `/v1/events`) and delivers it at least once |
+| `pagecursor/` | The one paging contract the site API answers with (an opaque cursor, default and largest page sizes) |
 | `contentpath/` | Which site-relative paths an editing action may name: one rule for every surface |
 | `agentguide/` | The know-how served to every agent as MCP resources (`polis://guides/…`): titles, replies, blessing review, untrusted content |
 | `styleguide/` | The v5 style guide, served to agents as `polis://style-guide` and over HTTP at `/for/agents/style-guide` |
@@ -198,7 +208,7 @@ import (
 )
 
 // Publish a post programmatically. privateKey is the PEM bytes of
-// .polis/keys/id_ed25519; the optional *publish.DiscoveryConfig registers
+// .polis/keys/id_ed25519; the optional *publish.Config registers
 // the post with a discovery service.
 privateKey, _ := os.ReadFile("/path/to/site/.polis/keys/id_ed25519")
 result, err := publish.PublishPost(storage.At("/path/to/site"), markdown, "", privateKey)

@@ -14,6 +14,7 @@ _polis() {
         'about:Show site, versions, config, keys, discovery info'
         'actor:The registry of system actors this operator runs'
         'attest:Signed claims about other people and works'
+        'projection:Websites authorised to display this site'
         'blessing:Manage comment blessings'
         'branch:Turn an export of your site into a new site at a new address'
         'clone:Clone a remote polis site (--full, --diff)'
@@ -213,6 +214,14 @@ _polis() {
                     ;;
                 rotate-key)
                     _arguments '--json[Output in JSON format]'
+                    ;;
+                projection)
+                    if [[ $CURRENT -eq $((cmd_pos + 1)) ]]; then
+                        local -a projection_subcommands=(
+                            'check:See whether a website names this site yet' 'add:Authorise a website to display this site'
+                            'list:The websites this site has authorised' 'remove:Withdraw one')
+                        _describe -t subcommands 'projection subcommands' projection_subcommands
+                    fi
                     ;;
                 attest)
                     if [[ $CURRENT -eq $((cmd_pos + 1)) ]]; then

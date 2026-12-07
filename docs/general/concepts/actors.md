@@ -510,6 +510,10 @@ repaired**: moving the file does not un-expose the key.
   directory outside the site, with a manifest recording what was moved and why. It moves one entry
   below the tenant root and ⛔ **refuses a path that names the root itself**; a move that does not
   happen is reported as failed, never as done
+- ⛔ **Never moves a script on the "script polis did not ship" finding alone**: it reports it. polis's own shape
+  controllers (`/v5.js`, `/stream.js`) are kept byte-identical to the installed bundle's copy in the same sweep as the
+  bundle refresh: restored when missing on a site whose shape uses one, refreshed when a deploy changed it. A file at
+  that address that was never polis's is quarantined first, then replaced
 
 **Provisioning (transparent upgrades):**
 - Creates missing public policy files (`policies/rules.jsonl`)

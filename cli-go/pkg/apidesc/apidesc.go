@@ -91,6 +91,10 @@ const (
 	ScopePolicyWrite = "policy:write"
 	ScopeNotify      = "notify"
 	ScopeStatus      = "status"
+	// ScopeIntegrations configures how the site connects to other services:
+	// today, webhooks (add, test, remove — only those the same grant added).
+	// Administrative, so it is its own consent, never folded into publish.
+	ScopeIntegrations = "integrations"
 	// ScopeRender is the name appearance had before the vocabulary; keys
 	// minted with it keep working, as appearance.
 	ScopeRender = "render"
@@ -111,6 +115,7 @@ var Scopes = []struct{ Name, Sentence string }{
 	{ScopePolicyWrite, "Tighten your rules for who may comment and message (never loosen them)"},
 	{ScopeNotify, "See that something happened (a message from someone, a new follower, a comment waiting), never what it said"},
 	{ScopeStatus, "See how your site is running: when it last synced, whether it published, its version"},
+	{ScopeIntegrations, "Connect your site to other services: add, test and remove webhooks that tell other websites when you post (only its own; yours stay yours)"},
 }
 
 // PolicyWriteWarning is said beside policy:write wherever an owner grants

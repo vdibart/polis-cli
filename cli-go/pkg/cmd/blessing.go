@@ -310,8 +310,14 @@ func handleBlessingSync(args []string) {
 
 	client := discovery.NewClient(discoveryURL)
 
+	// The owner's key signs the blessing list the sync writes.
+	privKey, err := loadPrivateKey(dir)
+	if err != nil {
+		exitError("Failed to load private key: %v", err)
+	}
+
 	// Sync blessed comments
-	result, err := blessing.SyncBlessedComments(dir, domain, client)
+	result, err := blessing.SyncBlessedComments(dir, domain, client, privKey)
 	if err != nil {
 		exitError("Failed to sync blessed comments: %v", err)
 	}

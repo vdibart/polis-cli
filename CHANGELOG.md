@@ -5,6 +5,61 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.72.0] - 2026-12-06
+
+A release about **where your writing lives and who can show it.** A post can sit at an address its author chooses and move without breaking a link. A website you build can be authorised, provably, to display your site. And a site now tells other software what changed on it: an event log at `/v1/events`, and signed webhooks. `polis validate` checks more of what a site claims, including a display website and a key history compared with the discovery service's record.
+
+### Upgrading: read this first
+
+- **A comment points only at a signed source.** Every comment writer (the API, MCP, both CLIs, the widget) turns the address it is given into the signed source of the post or comment it replies to, and refuses an address that names neither. Existing comments are left as they are.
+- **`polis comment` and the blessing sync now sign `blessed.json`.** `polis blessing sync`, and a comment moving to blessed (comment sync, beseech, republish), wrote the blessing list unsigned and cleared a valid signature. They now sign it with the site's key.
+- **Index titles lose their YAML quotes.** A title held quoted in frontmatter (`"Re: hello-world"`) reached `index.jsonl` with the quotes. New writes are fixed in both CLIs; run `polis rebuild --posts --comments` (or `--all`) to fix an existing index. No signed file changes.
+- **The v5 theme token contract is version 2**, adding `action` and `action-ink`. A theme that does not set them gets the defaults.
+- **The public site's footer is shorter**: `terms`, `verify` and `a polis site`. "terms of use" is now "terms", and `verify` opens validate.polis.pub on the site.
+
+### Added
+
+- **[All] A post at an address its author chooses.** `polis post <file> --path /writing/my-post`, `page_path` on `post.create` (the API and MCP), and the owner app's **Address** field put the post's page at `/writing/my-post`. The path is a signed frontmatter line (`path:`), checked by every verifier like the title. Without one, a post keeps its usual `/posts/<date>/<slug>.html`. A path has at least two parts of lowercase letters, digits, dots, dashes or underscores, is not one of the site's own addresses, and is not taken.
+- **[All] Moving a post.** `polis republish <post> --path /x` (or `page_path` on `post.update`, or the Address field) republishes it at the new address as a new signed version; its history moves with it, the old source and page are removed, and the index lists its earlier paths (`previous`). `--path default` returns it to its date folder. An old address answers one permanent redirect (308) straight to the current one, and a follower's feed keeps the post as one item.
+- **[CLI] Authorise your own website to display your site: `polis projection`.** A website you build can read your site's published files and show them its own way. The website serves `/.well-known/polis-projection` naming your site; `polis projection add <domain>` checks it and, only when it names you, signs a `pub.polis.attestation.projection` record and registers it with the discovery service, which witnesses it. `check`, `list` and `remove` (which withdraws, deleting nothing) complete it; the same operations are at `/v1/site/projections`. While a website is authorised, your post pages live there. It proves which display you authorised; it does not stop anyone copying.
+- **[All] A site with a display website is shown by it.** Where polis names a site (gather, people and following lists, card author lines, comments), a site with an authorised display website is shown by that website's domain, and its posts link there. Answers of items carry `author_display` and `display_url`.
+- **[CLI] `polis validate` checks a display website**: its confirmation file, each named site's signed projection record, and that the site's newest posts are served there; then each named site as a whole. A file with no signed record fails. A bare domain that redirects to its `www.` (or back) is followed once, and says so.
+- **[CLI] `polis validate` compares a site's key history with the discovery service's record of it** (`identity.key_history_witness`), naming the first difference when the published chain leaves out, reorders or adds a rotation. Dates are never compared. When the service cannot be identified or reached, or has no record, the check says it does not apply and why.
+- **[CLI] `polis validate` accepts a post's or comment's page address** (`https://alice.example/posts/20260317/hello.html`), finds the signed source behind it and checks that.
+- **[All] A warning when a display website is also a registered polis site.** Adding a projection warns if the website's domain (or its `www.` twin) is registered, and says how to remove it. `polis register` (Go and bash) warns the other way round, and goes ahead only on a typed `yes`, or with `--allow-display-website` under `--json` or without a terminal.
+- **[Webapp] A site keeps a log of what happened on it: `GET /v1/events`.** Each post published, republished or unpublished is recorded in order (addresses and version, never content); `?since=<cursor>` answers what is newer. It takes a read-scoped token.
+- **[Webapp] Webhooks: tell another website when you publish.** Subscribe an address (a deploy hook, a revalidate route) to `all posts from me`: each change is sent as a small signed POST (what changed and where, never the content), at least once, retried with backoff for a day. The receiver checks `Polis-Signature`, an HMAC of the timestamp and body. Manage them at `/v1/site/webhooks`. A connected agent needs the new `integrations` scope and manages only its own. At most 20 per site. `post.updated` names where a moved post was.
+- **[All] Gather shows all of polis, not only your network.** A menu chooses the latest from my network, the latest from all polis (one card per site), a search of all polis, or **manage my network**: a card per site you follow or that follows you, with its latest post, a follow button and a handle search. The views are sentences anyone can read: `all posts from all polis`, `all comments from all polis`, `all activity from all polis`.
+- **[Webapp] A button in a post: the `action` link.** `<a class="action" href="…">…</a>` is drawn as a pill on a v5 site, from two new theme tokens, `action` and `action-ink`; the contrast check refuses a pair below 4.5:1. Elsewhere it is a plain link.
+- **[CLI] `polis site set theme <name>`** switches the theme from the CLI through the same code as `/v1/site/theme`. A reserved theme, one the site does not have, and one its shape cannot draw are refused, naming the themes that may be chosen.
+- **[Webapp] Change what a connected agent may do without disconnecting it.** In enhance › Agents, **Change** signs a new grant naming the one it replaces, moves the connection to it, then withdraws the old one; if the move fails nothing changes.
+- **[Webapp] The site API's validate operation answers with `polis validate`'s report** (`GET /v1/site/validate`, MCP `site_validate`), explained, beside its existing setup check.
+- **[Webapp] Each site's latest post, as the site says it.** The following card and manage-my-network show what each followed site last published, from a cache filled in the background; reading a list never makes your server fetch.
+
+### Changed
+
+- **[Webapp] A v5 site's post cards work as the owner app's do**: the comment count opens and closes a post's comments without folding the post, a post's page opens with comments closed unless the link ends `#comments`, and a cut-off body fades under a veil. The v5 shape is 0.3.24.
+- **[Webapp] A site's public files answer conditional reads.** Each carries an `ETag` from its bytes, and a matching `If-None-Match` gets `304 Not Modified`.
+- **[Webapp] The following card** lists sites by their latest post, with each site's own avatar.
+- **[Webapp] Agent permissions** are listed one to a line, grouped by what they allow, and a connected agent's row says what it may do.
+- **[Webapp] The owner app's footer link "how it works" is now "faq".**
+- **[CLI] `polis init` names the API call that switches Rosie on**, not a Settings page the owner app does not have.
+
+### Fixed
+
+- **[All] Index titles keep no YAML quotes** (see *Upgrading*).
+- **[All] The blessing list stays signed** after a blessing sync or a comment move (see *Upgrading*).
+- **[Webapp] Gather**: a short post no longer fades, relative times keep up, an excerpt is plain text rather than its markdown's HTML, and attestation cards say what they claim instead of "made an attestation".
+- **[Webapp] `all posts from all polis` and `all comments from all polis` read all of polis**, and include the owner's own posts.
+- **[Webapp] A post's own page on a v5 site can close its comments**, and a front-page card loaded while scrolling matches the ones the page arrived with.
+- **[Bash] `polis republish` keeps a post's `path:` line.**
+
+### Security
+
+- **[Security] Addresses are always plain paths on the site.** A redirect target can never be read as another host (`//host`, a backslash, an empty or dot segment); a comment's source address refuses the same; a post's path may not sit among the core bundle's other mounts.
+- **[Security] Outbound fetches are guarded.** A webhook must be a public https address, checked when added and on every delivery (a local site may point at its own network); `site_validate` asks a site's discovery services through the same guarded client; a display website may not be an IP literal. A token listing webhooks never sees an address's path or query.
+- **[Security] An attestation is issued as a conditional create**, so a new claim can no longer overwrite a withdrawn one issued in the same second.
+
 ## [0.71.0] - 2026-11-24
 
 The first **signed** release, and the release where **v5** becomes polis's shape and owner app. Every release from this one on signs its `checksums.txt` with the polis release key, and attaches an SBOM for every archive; `install.sh`, `polis-upgrade` and a remote instance all verify that signature before they install anything. A new site starts on the v5 shape, and `polis serve`'s owner app is the v5 app for every site. Sites on the blog or stream shape keep rendering exactly as before.

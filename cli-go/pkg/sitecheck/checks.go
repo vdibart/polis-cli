@@ -217,12 +217,19 @@ func attestationVersionMatches(data []byte, version string) (bool, error) {
 // fine", never "I did not check". Entries of a type with no rule are counted
 // and named in the message, never silently skipped.
 func IndexConsistency(siteDir string) CheckStatus {
+	return IndexConsistencyAt(siteDir, metadata.BundleContentDir+"/"+metadata.PublicIndexFilename)
+}
+
+// IndexConsistencyAt is IndexConsistency for the index at indexKey, a
+// site-relative key the caller resolved (polis validate follows the core
+// bundle's pointer, as Patrol does).
+func IndexConsistencyAt(siteDir, indexKey string) CheckStatus {
 	// ⭐ ReadPublicIndex, not LoadPublicIndex: a line that does not parse is a
 	// finding here, never a silent skip — otherwise a half-garbage index reads
 	// as clean over the half that parses (Signet epic 44 C1, close-out E2).
 	// ⚠️ storage.At at the boundary — see the note in publish: this package
 	// still holds a path and converts later.
-	entries, report, err := metadata.ReadPublicIndex(storage.At(siteDir))
+	entries, report, err := metadata.ReadPublicIndexAt(storage.At(siteDir), indexKey)
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			return CheckStatus{OK: true, Message: "no index file"}

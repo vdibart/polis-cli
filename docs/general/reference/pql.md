@@ -3,6 +3,8 @@
 *For* [Developers](../../README.md#building-on-polis) — *About* [Content](../README.md#content) — *Kind* [Spec](../../README.md#kinds-of-page) — *Code* [`cli-go/pkg/pql`](../../../cli-go/pkg/pql) — *See also* [concept](../concepts/infinity-stream.md) · [reference](../../ds/developer/pql-json-api.md)
 
 > See also: [infinity-stream.md](../concepts/infinity-stream.md) (the surface PQL drives) and [policy-grammar.md](policy-grammar.md) (the sibling grammar PQL is intentionally aligned with).
+>
+> **Scope note.** The discovery service is not in the public repository, so the files this page names under `discovery-service/` cannot be opened here. The [PQL JSON API](../../ds/developer/pql-json-api.md) is the public contract for its `/pql/`, and the shared [`pql-golden.jsonl`](pql-golden.jsonl) holds its parser to the same grammar as the Go one.
 
 PQL is the sentence grammar behind every list view in polis: each view
 in the owner app's gather and write is a PQL sentence run on `/v1/query`,
@@ -106,6 +108,7 @@ it concerns** (target/source — the event "involves" that handle):
 | Sentence | Meaning |
 |---|---|
 | `all activity from my network` | events my network authored |
+| `all activity from all polis` | the latest public happenings across polis, newest first: a site followed another, a site joined polis, an attestation was made (`all posts from all polis` and `all comments from all polis` are likewise the latest across polis, newest first) |
 | `all activity about me` | events about me — someone blessed my comment, commented on my post, followed me (notifications/mentions) |
 | `all activity about alice.polis.pub` | what's happening around Alice |
 
@@ -358,7 +361,15 @@ integrators:
 ```
 
 `query` echoes the *resolved* sentence (explicit scope); `url` is the
-short shareable form. On the tenant webapp `items` are rendered content
+short shareable form.
+
+An item that names a site with a **confirmed display website** (the site signed a projection naming the
+website, and the website's `/.well-known/polis-projection` names the site) also carries `author_display` (the
+website's origin, e.g. `https://www.danawrites.com`) and, for a post, `display_url` (the post's address
+there); a comment on such a post carries `target_display` and `target_display_url`, and a profile's
+`recent_post` a `display_url`. Show the site by that website and link there; `author_domain` and every polis
+address stay as they were, the site's identity. The instance keeps these in a cache filled in the background,
+so reading them fetches nothing. On the tenant webapp `items` are rendered content
 items; on the DS `items` are raw stream events (and there is no
 `tenant` field). Full developer reference:
 [`../ds/developer/pql-json-api.md`](../../ds/developer/pql-json-api.md).

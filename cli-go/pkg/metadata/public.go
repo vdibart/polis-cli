@@ -32,6 +32,10 @@ type IndexEntry struct {
 	Published      string          `json:"published"`             // ISO timestamp
 	CurrentVersion string          `json:"current_version"`       // sha256:... hash
 	InReplyTo      *InReplyToEntry `json:"in_reply_to,omitempty"` // Only for comments
+	// Previous are the post's earlier source paths, oldest first, when its
+	// author moved it (a republish to a new path): each answers with a
+	// redirect to Path, and a comment made against one belongs to this post.
+	Previous []string `json:"previous,omitempty"`
 
 	// License is the work's materialised terms, carried so the JSON API can
 	// answer "what may I do with this?" without a second fetch of the markdown.
@@ -175,8 +179,15 @@ func LoadPublicIndex(site storage.Site) ([]IndexEntry, error) {
 // ReadPublicIndex reads all entries from index.jsonl and reports every line it
 // could not parse. A missing file is an empty index and a clean report.
 func ReadPublicIndex(site storage.Site) ([]IndexEntry, *IndexReadReport, error) {
+	return ReadPublicIndexAt(site, indexKey)
+}
+
+// ReadPublicIndexAt is ReadPublicIndex for an index at a key the caller has
+// resolved (a checker that follows the site's bundle pointer). This package's
+// own readers and writers keep the fixed core layout.
+func ReadPublicIndexAt(site storage.Site, key string) ([]IndexEntry, *IndexReadReport, error) {
 	report := &IndexReadReport{}
-	lines, err := readIndexLines(site)
+	lines, err := readIndexLinesAt(site, key)
 	if err != nil {
 		return nil, report, err
 	}
@@ -209,7 +220,11 @@ var indexKey = BundleContentDir + "/" + PublicIndexFilename
 // readIndexLines reads index.jsonl line by line. A missing file is empty.
 // Blank lines are dropped; every other line is returned, parsed or not.
 func readIndexLines(site storage.Site) ([]indexLine, error) {
-	data, err := site.Store().Get(context.Background(), indexKey)
+	return readIndexLinesAt(site, indexKey)
+}
+
+func readIndexLinesAt(site storage.Site, key string) ([]indexLine, error) {
+	data, err := site.Store().Get(context.Background(), key)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
@@ -328,4 +343,34 @@ func writeIndexLinesLocked(site storage.Site, lines []indexLine) error {
 		return fmt.Errorf("failed to write public index: %w", err)
 	}
 	return nil
+}
+
+// PathHeldBefore reports which post lists key among its earlier source paths
+// (it moved from there), by that post's current path; "" when none does. An old
+// address keeps pointing at its post, so no other post may take it.
+func PathHeldBefore(site storage.Site, key string) (string, error) {
+	entries, err := LoadPublicIndex(site)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return "", nil
+		}
+		return "", err
+	}
+	for _, e := range entries {
+		for _, p := range e.Previous {
+			if p == key {
+				return e.Path, nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// CurrentPathFor follows a source path that a post moved away from to the
+// path it has now: key itself when no post moved from it.
+func CurrentPathFor(site storage.Site, key string) string {
+	if cur, err := PathHeldBefore(site, key); err == nil && cur != "" {
+		return cur
+	}
+	return key
 }

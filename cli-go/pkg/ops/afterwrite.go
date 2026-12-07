@@ -42,6 +42,13 @@ type Written struct {
 	Result map[string]any
 }
 
+// Previous is the source a post moved from, when this write moved it (the
+// answer's previous_path).
+func (w Written) Previous() string {
+	s, _ := w.Result["previous_path"].(string)
+	return s
+}
+
 // Op is the operation's name, <type>.<action>.
 func (w Written) Op() string { return w.Type + "." + w.Action }
 
@@ -147,6 +154,11 @@ type AfterWriteConfig struct {
 	HooksOn bool
 	Emit    func(action string, fields map[string]any)
 	Warn    func(format string, args ...any)
+	// Dispatch hands the write to the site's event dispatcher (pkg/dispatch):
+	// the site's own event log and its subscriptions. Every host sets it; nil
+	// records nothing (a test). Called after the render, so a receiver told
+	// of a post can read its page.
+	Dispatch func(ctx context.Context, w Written)
 	// Extra runs after the shared effects, for what only this host has (the
 	// hosted service's per-tenant cache, for one).
 	Extra func(ctx context.Context, w Written)
@@ -205,6 +217,10 @@ func (a *AfterWrite) Apply(ctx context.Context, w Written) {
 
 	if e.hook != "" && a.cfg.HooksOn && (!e.hookIfBlessed || blessed(w.Result)) {
 		a.runHook(ctx, e.hook, w)
+	}
+
+	if a.cfg.Dispatch != nil {
+		a.cfg.Dispatch(ctx, w)
 	}
 
 	if a.cfg.Extra != nil {

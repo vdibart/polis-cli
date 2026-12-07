@@ -117,7 +117,7 @@ func Manual() []ManualEntry {
 			Why:     "An agent must never widen its own permissions. Only the owner grants or withdraws them.",
 			Steps: []string{
 				"To connect an agent: copy Your agent address (enhance › Agents) into the agent's app, sign in, tick what it may do, and press Connect.",
-				"To change or end one: in enhance › Agents, press Change or Disconnect beside it (disconnecting is permanent).",
+				"To change or end one: in enhance › Agents, press Change or Disconnect beside it. Change keeps it connected, with the new permissions from its next request; disconnecting is permanent.",
 				"For a script: Make a token, in enhance › Agents.",
 				"Rosie: her switch, in enhance › Agents.",
 			},

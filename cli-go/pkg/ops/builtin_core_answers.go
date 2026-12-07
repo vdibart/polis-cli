@@ -28,6 +28,8 @@ var (
 var signedPost = ansOut(map[string]any{
 	"path": ansPath, "title": ansStr("The post's title."), "version": ansStr("The signed version, sha256:…."),
 	"signature": ansStr("The signature over the post."), "url": ansStr("The post's public address."),
+	"page_path":     ansStr("The post's address chosen by its author, e.g. /writing/my-post; \"\" for the system default."),
+	"previous_path": ansStr("When an edit moved the post: the source path it moved from (its old address now leads here)."),
 })
 
 // commentWritten is comment.create's answer when it writes from text.
@@ -43,8 +45,9 @@ var commentWritten = ansOut(map[string]any{
 
 var coreAnswers = map[string]map[string]any{
 	"pub.polis.post.list": ansOut(map[string]any{
-		"posts": ansArr("The site's published posts, newest first, as its public index holds them.", nil),
-		"count": ansNum("How many."),
+		"posts":      ansArr("The site's published posts, newest first (by published, then by path), as its public index holds them.", nil),
+		"count":      ansNum("How many in this answer."),
+		"pagination": ansObj("Only when limit or cursor is given: next_cursor (\"\" on the last page) and has_more."),
 	}),
 	"pub.polis.post.create":     signedPost,
 	"pub.polis.post.update":     signedPost,

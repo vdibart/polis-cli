@@ -254,7 +254,7 @@ signature: %s
 	if state == StatusPending {
 		result.Rebeseeched = true
 		if resp.RelationshipStatus == "granted" {
-			if err := MoveComment(site, commentID, StatusPending, StatusBlessed); err == nil {
+			if err := MoveComment(site, commentID, StatusPending, StatusBlessed, privateKey); err == nil {
 				result.BlessingState = StatusBlessed
 			}
 		}

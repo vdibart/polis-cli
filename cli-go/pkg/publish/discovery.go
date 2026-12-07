@@ -21,17 +21,18 @@ import (
 // (CLI or webapp) during initialization. If any are empty, registration
 // is skipped with a diagnostic message.
 //
-// For multi-tenant use (e.g., hosted service), pass a *DiscoveryConfig
+// For multi-tenant use (e.g., hosted service), pass a *Config
 // to RegisterPost/PublishPost/RepublishPost instead of using these globals.
 var (
 	DiscoveryURL string
 	BaseURL      string
 )
 
-// DiscoveryConfig holds per-tenant discovery service configuration.
-// When passed to RegisterPost, PublishPost, or RepublishPost, it overrides
+// Config is one publish call's configuration: the discovery service and site
+// to register with, the generator to stamp, and the author's licence for the
+// work. When passed to RegisterPost, PublishPost, or RepublishPost, it overrides
 // the package-level globals, enabling safe multi-tenant operation.
-type DiscoveryConfig struct {
+type Config struct {
 	DiscoveryURL string
 	BaseURL      string
 	Generator    string // e.g. "polis-cli-go/0.59.0" — used in frontmatter metadata
@@ -49,16 +50,16 @@ type DiscoveryConfig struct {
 
 // resolveDiscoveryConfig returns the effective config: explicit if provided,
 // otherwise falls back to package-level globals.
-func resolveDiscoveryConfig(cfg *DiscoveryConfig) (dsURL, baseURL string) {
+func resolveDiscoveryConfig(cfg *Config) (dsURL, baseURL string) {
 	if cfg != nil {
 		return cfg.DiscoveryURL, cfg.BaseURL
 	}
 	return DiscoveryURL, BaseURL
 }
 
-// resolveGenerator returns the generator string from an explicit DiscoveryConfig,
+// resolveGenerator returns the generator string from an explicit Config,
 // or falls back to the package-level GetGenerator() for backwards compatibility.
-func resolveGenerator(cfg *DiscoveryConfig) string {
+func resolveGenerator(cfg *Config) string {
 	if cfg != nil && cfg.Generator != "" {
 		return cfg.Generator
 	}
@@ -70,7 +71,7 @@ func resolveGenerator(cfg *DiscoveryConfig) string {
 // Returns nil on success. Returns an error if registration fails.
 // If both dsURL and baseURL are empty (unconfigured), returns nil with a
 // diagnostic log. If cfg is nil, falls back to package-level globals.
-func RegisterPost(site storage.Site, result *PublishResult, privateKey []byte, cfg *DiscoveryConfig) error {
+func RegisterPost(site storage.Site, result *PublishResult, privateKey []byte, cfg *Config) error {
 	return registerPost(site, result, privateKey, cfg, discovery.AgentMarker{})
 }
 
@@ -79,7 +80,7 @@ func RegisterPost(site storage.Site, result *PublishResult, privateKey []byte, c
 // sent with it. ⛔ Only the act's own publish passes one: a re-registration
 // (Chaplain's upkeep, a repair) is operator custody and carries none
 // (delegation.md §5.4), which is why it is not read from the file.
-func registerPost(site storage.Site, result *PublishResult, privateKey []byte, cfg *DiscoveryConfig, marker discovery.AgentMarker) error {
+func registerPost(site storage.Site, result *PublishResult, privateKey []byte, cfg *Config, marker discovery.AgentMarker) error {
 	dsURL, baseURL := resolveDiscoveryConfig(cfg)
 	if dsURL == "" || baseURL == "" {
 		var missing []string
@@ -123,6 +124,12 @@ func registerPost(site storage.Site, result *PublishResult, privateKey []byte, c
 		"title":           result.Title,
 		"published_at":    now,
 		"last_updated_at": now,
+	}
+	// A republish that moved the post names its old address, inside the
+	// signed metadata: the discovery service treats it as the same post moved,
+	// and its republish event tells followers where it was.
+	if result.PreviousPath != "" {
+		metadata["previous_url"] = strings.TrimRight(baseURL, "/") + "/" + result.PreviousPath
 	}
 	// SIGNET epic 32: a hash of the WHOLE signed post, so the DS's witness binds
 	// the frontmatter (`published:`, `license:`, title) and not only the body

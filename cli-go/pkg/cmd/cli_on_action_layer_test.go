@@ -105,7 +105,7 @@ func TestPolisPublishIsTheAPIsOperation(t *testing.T) {
 	after := ops.NewAfterWrite(ops.AfterWriteConfig{Site: s, NewRenderer: func() (ops.SiteRenderer, error) {
 		t.Setenv("POLIS_BASE_URL", "https://maya.example")
 		return newCascadeRenderer(apiDir)
-	}})
+	}, Dispatch: hostDispatch(s, "https://maya.example")})
 	e, err := ops.NewEngine(ops.EngineConfig{Resolver: resolve.New(s, bundles), Bundles: bundles, PrivateKey: priv,
 		BaseURL: "https://maya.example", AfterWrite: after.Apply})
 	if err != nil {

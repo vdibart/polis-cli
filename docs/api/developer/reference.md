@@ -144,6 +144,86 @@ The settings an owner changes in their app are operations under `/v1/site`, each
 | `POST /v1/site/policy/tighten` | `{"rule"}`: one `deny` rule, added at the top of the private rules | `policy:write` |
 | `POST /v1/site/policy/release` | `{"rule"}`: removes a rule added with tighten, and nothing else | `policy:write` |
 
+## Your own website: projections
+
+A site may be shown by a website its owner builds (a *remote projection*: the website reads the site's published
+files and renders them its own way). Authorising one makes it provably the owner's display: the website serves
+`/.well-known/polis-projection` naming the site, and the site signs a `pub.polis.attestation.projection` record
+naming the website, registered with the discovery service, which witnesses it. Both formats are in the attestation
+spec, §4.2. While a website is authorised, the site's post pages live there: polis.pub serves none and answers a
+request for one with one permanent redirect (308) straight to the post's address on the website (its own path, or
+`/posts/<date>/<slug>.html`). A post's address is `page_path` in a post's answer; an address a post moved away from
+answers one permanent redirect to where it is now, on every instance.
+
+| Operation | Body | Scope |
+|---|---|---|
+| `GET /v1/site/projections` | none: the websites authorised, newest first | `read` |
+| `POST /v1/site/projections/check` | `{"domain"}`: fetches the website's file once and says whether it names the site, and if not why, with the file to serve. Beside it, `site_check` (below). Changes nothing. On a local instance (the owner's own machine) the address may be on the owner's network, so a read-scoped token can learn whether such an address answers | `read` |
+| `POST /v1/site/projections` | `{"domain"}`: checks again and, only if the website names the site, signs and registers the record. Its answer carries `site_check` and `warnings` (below) | owner only |
+| `POST /v1/site/projections/remove` | `{"domain"}`: signs a withdrawal; nothing is deleted | owner only |
+
+A website is not a polis site, so check and add also ask the discovery service whether the website's domain, or its
+`www.` twin, is registered as a polis site of its own (`GET /v1/sites/check`), which would list the owner twice.
+`site_check` is `{"ran", "domains", "warning", "problem"}`: `domains` are the registered sites found, `warning` says
+so and how that registration is removed (a signed `polis unregister` from the instance holding its key), and
+`problem` says the check could not run (no discovery service, or it did not answer). An add's `warnings` repeats
+whichever sentence there is, for the owner or their agent to pass on. ⛔ Neither ever stops the add.
+
+It proves which display the owner authorised; it does not stop anyone copying what is published.
+
+## Webhooks
+
+A webhook tells another website when something changes on the site, so it can rebuild or revalidate. A subscription
+is a sentence from a fixed table (`all posts from me`, `all comments about me`) and an address; each change to the
+sentence's answer is sent there as a signed `POST`:
+
+```
+POST <your address>
+Content-Type: application/json
+Polis-Event: post.published
+Polis-Delivery: evt_…
+Polis-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>" under the subscription's secret>
+
+{"id": "evt_…", "event": "post.published", "site": "https://alice.polis.pub",
+ "object": {"type": "pub.polis.post", "url": "…/posts/….html", "source": "…/content/…/….md", "version": "sha256:…"},
+ "at": "2026-12-01T12:00:00Z"}
+```
+
+The body carries no content: read the post from the site. A `post.updated` whose version moved the post to a new
+address (its author changed the post's path) also carries `previous_url` and `previous_source` in `object`: where it
+was. A receiver may follow the move (replace a link it keeps, refresh the old page); nothing requires it, and the old
+address answers one permanent redirect to the new one. A receiver checks the HMAC over the exact body it received,
+in constant time, refuses a `t` more than five minutes from now, and skips an event `id` it has already handled
+(delivery is at least once). Events are `post.published`, `post.updated`, `post.unpublished`,
+`comment.published`, `comment.unpublished`, and `ping` (a test). A failed delivery is retried after about 1, 5 and
+30 minutes, then hourly, and given up after a day; a `4xx` answer (other than 408 and 429) or a redirect is not
+retried. On polis.pub an address must be public `https`, checked when it is added and again at each delivery; a
+local instance may point one at its own network. Redirects are never followed.
+
+| Operation | Body | Scope |
+|---|---|---|
+| `GET /v1/site/webhooks` | none: the subscriptions (never a secret, never an address's query string) and the sentences | `read` |
+| `POST /v1/site/webhooks` | `{"sentence", "target"}`: answers the secret **once** | `integrations` |
+| `POST /v1/site/webhooks/remove` | `{"id"}` | `integrations` |
+| `POST /v1/site/webhooks/ping` | `{"id"}`: sends a signed `ping` now | `integrations` |
+| `GET /v1/site/webhooks/attempts?id=` | none: the delivery log, newest first | `read` |
+| `POST /v1/site/webhooks/confirm` | `{"id"}`: lets an agent's waiting webhook deliver | owner only |
+
+An agent's webhook goes live at once only to a website the owner has authorised (above); anywhere else it waits
+for the owner. An agent may remove or test only the webhooks it added. A site has at most 20 webhooks, and a token
+listing them sees each address's host but not its path (a deploy hook keeps its secret there).
+
+⚠️ **The signature authenticates the delivery, not what it points at.** For `all comments about me`, the
+`object`'s addresses are another site's comment: the delivery says your site saw it, and a receiver that fetches it
+should treat what it reads there as that other site's content.
+
+## What changed: the event log
+
+`GET /v1/events?since=<cursor>&limit=<n>` is the site's own log of what happened on it: each post published,
+republished or unpublished, oldest first, with the same `object` a webhook carries, and a `cursor` to ask from next
+time for only what is newer (`limit` up to 500). A site answers it with no discovery service, so anything built on
+it can poll the site itself. `read` scope.
+
 ## Messages
 
 Direct messages are the owner's alone: **every message operation needs the owner's own full-access token**, and
@@ -245,6 +325,7 @@ A scoped key may act only within its scopes. Each operation's scope is in the AP
 | `policy:write` | tightening those rules: adding `deny` rules at the top of the private rules, and removing only rules the same grant added, never anything that could loosen a decision |
 | `notify` | that something happened (a message from someone, a new follower, a comment waiting), never what it said |
 | `status` | how the site is running: when it last synced, whether it published, its version |
+| `integrations` | how the site connects to other services: adding, testing and removing webhooks, only those the same grant added (an agent's goes live only to a website the owner has authorised; anywhere else it waits for the owner) |
 
 The description publishes this vocabulary as `x-polis-scopes`: for each scope its `name`, the `sentence` a consent
 screen shows for it, `agent` (whether an agent's grant may carry it) and, for `policy:write`, the `warning` said
@@ -355,7 +436,7 @@ GET    /v1/content/{type}/{view}             a named read of the type, its subje
 ```
 
 **A site's settings, agents and messages**, under `/v1/{area}`, where `{area}` is `site`, `agents`, `messages`,
-`query` or `seen`: `GET` reads and `POST` changes, and nested nouns are kebab-case
+`query`, `seen` or `events`: `GET` reads and `POST` changes, and nested nouns are kebab-case
 (`/v1/site/policy/tighten`, `/v1/messages/recipient-key`).
 
 Drafts are actions on the post type (`save_draft`, `discard_draft`), read through the query operation
@@ -963,7 +1044,17 @@ server-side with the request id.
 
 ## CORS
 
-The API sends **no** CORS headers, so a browser enforces same-origin: a page on another origin cannot call it. Scripts, servers and other polis instances are unaffected. There is no OPTIONS preflight handling.
+The API sends **no** CORS headers but on three operations, so a browser enforces same-origin for everything else:
+a page on another origin cannot call it. Scripts, servers and other polis instances are unaffected.
+
+The exceptions are a reader's own actions, which a reader makes from the page they are reading: `comment.create`
+(`POST /v1/content/comment`), `follow.create` (`POST /v1/content/follow`) and `follow.delete`
+(`POST /v1/content/follow/actions/delete`). They answer a preflight and a request from any origin with that
+origin in `Access-Control-Allow-Origin`, never with credentials, so no cookie travels. They take a reader's
+widget token: the reader's own site issues it, after the reader confirms there, for comment and follow alone,
+bound to the page origin it was issued to (refused from any other, and from none), and the acts are the
+reader's own, never marked as an agent's. A site's public files (posts, comments, its index, its follow list,
+`.well-known/`) are a different matter: they answer any origin, and carry an `ETag` for conditional reads.
 
 ## Body Limits
 

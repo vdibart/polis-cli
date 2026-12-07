@@ -75,7 +75,7 @@ func TestRegisterPost_BindsTheWholeSignedArtifactAndPublishesTheWitness(t *testi
 
 	dataDir, privKey := setupDataDir(t, server.URL)
 	result := writeWitnessTestPost(t, dataDir)
-	cfg := &DiscoveryConfig{DiscoveryURL: server.URL, BaseURL: "https://alice.example"}
+	cfg := &Config{DiscoveryURL: server.URL, BaseURL: "https://alice.example"}
 
 	if err := RegisterPost(storage.At(dataDir), result, privKey, cfg); err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestRegisterPost_ADSThatDoesNotWitnessChangesNothingOnTheSite(t *testing.T)
 
 	dataDir, privKey := setupDataDir(t, server.URL)
 	result := writeWitnessTestPost(t, dataDir)
-	cfg := &DiscoveryConfig{DiscoveryURL: server.URL, BaseURL: "https://alice.example"}
+	cfg := &Config{DiscoveryURL: server.URL, BaseURL: "https://alice.example"}
 
 	if err := RegisterPost(storage.At(dataDir), result, privKey, cfg); err != nil {
 		t.Fatalf("registration must succeed without a witness (D1): %v", err)

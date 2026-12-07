@@ -59,6 +59,8 @@
   --quote-edge: 3px;                                     /* quote-style: rule */
   --quote-bg: transparent;
   --quote-mark: none;
+  --action: var(--site-text);                            /* action: site (the filled-button colour) */
+  --action-ink: var(--ink);                              /* action-ink: ink */
   --motion: 1;                                           /* motion: default */
   --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-content: 'Newsreader', Georgia, 'Times New Roman', serif;
@@ -170,6 +172,12 @@ body.js[data-sec="following"] .tbar[data-for="following"], .tbar.on { display: f
 .foot a:hover { color: var(--site-text); }
 .foot .spacer { flex: 1; }
 .foot .made b { font: italic 600 14px var(--font-content); color: var(--wordmark); }   /* polis's wordmark lives here now */
+.foot .made a { color: inherit; }
+/* join: polis.pub adds it for a stranger (nav.js), at the lower left where the owner app has invite, in its style. */
+.foot .join { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: calc(8px * var(--corner)); border: 1px solid var(--site-line); background: var(--chip); color: var(--site-text); font: 500 12.5px var(--font-ui); letter-spacing: .02em; transition: background .25s, color .25s; }
+.foot .join:hover { background: var(--site); color: var(--surface); }
+.foot .join svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; }
+@media (max-width: 560px) { .foot { gap: 14px; padding: 0 14px; } }
 
 /* ---------- 3. Cards ---------- */
 /* The padding's left side is the mark's distance from the edge, the mark (30px) and the 14px from the mark to
@@ -186,7 +194,8 @@ body.js[data-sec="following"] .tbar[data-for="following"], .tbar.on { display: f
 .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--mark-ink); font: italic 600 15px/1 var(--font-content); overflow: hidden; }
 .av img, .av svg { width: 100%; height: 100%; }
 .hd { position: relative; display: flex; align-items: center; gap: 6px; min-height: 30px; font-size: 12.5px; color: var(--text-muted); }
-.hd > :first-child { position: absolute; left: -44px; top: 0; width: 30px; height: 30px; }
+/* The mark sits in the gutter. Named, never "the first child": a card with no mark keeps its date in the row. */
+.hd > .avatar-initial { position: absolute; left: -44px; top: 0; width: 30px; height: 30px; }
 .hd .hh { font-weight: 500; color: var(--text-soft); }
 .hd .hdt { font-family: var(--date-font); font-size: var(--date-size); color: var(--date-color); text-decoration: none; }   /* over .perma's inherit */
 .hdt::before { content: var(--date-lead); }
@@ -198,7 +207,7 @@ body.js[data-sec="following"] .tbar[data-for="following"], .tbar.on { display: f
    centres the whole line, as before. */
 @supports (text-box: trim-both ex alphabetic) {
   .avatar-initial { display: block; text-align: center; align-content: center; text-box: trim-both cap alphabetic; }
-  .hd > :not(:first-child) { align-self: stretch; align-content: center; text-box: trim-both ex alphabetic; }
+  .hd > :not(.avatar-initial) { align-self: stretch; align-content: center; text-box: trim-both ex alphabetic; }
 }
 
 /* The lead. */
@@ -212,11 +221,16 @@ body.js[data-sec="following"] .tbar[data-for="following"], .tbar.on { display: f
 .perma { color: inherit; text-decoration: none; }
 .item :is(h1, h3) .perma:hover { color: var(--site-text); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 
-/* The body: four lines folded, the last fading; in full when open. */
-.ex { font: 400 16.5px/1.75 var(--font-content); color: var(--text-soft); max-height: 7em; overflow: hidden;
-  -webkit-mask-image: linear-gradient(#000 calc(100% - 1.75em), transparent); mask-image: linear-gradient(#000 calc(100% - 1.75em), transparent); }
-.ex.fits { -webkit-mask-image: none; mask-image: none; }
-.item.open .ex { max-height: none; -webkit-mask-image: none; mask-image: none; }
+/* The body: four lines folded, the last fading; in full when open. The fade is a veil in the card's colour,
+   not a mask image. A mask gives every body its own compositing layer, and Chromium left one card's masked
+   words painted over the next card after the cards rose in (seen in the owner app, 2026-11-29). */
+.ex { position: relative; font: 400 16.5px/1.75 var(--font-content); color: var(--text-soft); max-height: 7em; overflow: hidden; }
+.ex::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1.75em; pointer-events: none; background: linear-gradient(transparent, var(--card)); }
+.ex.fits::after, .item.open .ex::after { display: none; }
+.item.open .ex { max-height: none; }
+/* "show less": a quiet line above the rule, at the right, on a card the reader opened. */
+.item > .fold { display: block; margin: 10px 0 -8px auto; background: none; border: 0; padding: 0; cursor: pointer; font: italic 400 12.5px var(--font-ui); color: var(--text-muted); opacity: .8; }
+.item > .fold:hover { color: var(--site-text); opacity: 1; }
 .ex > :first-child { margin-top: 0; }
 .ex > :last-child { margin-bottom: 0; }
 .ex p, .ex ul, .ex ol, .ex pre, .ex blockquote { margin: 0 0 .9em; }
@@ -225,6 +239,11 @@ body.js[data-sec="following"] .tbar[data-for="following"], .tbar.on { display: f
 .ex h2, .ex h3, .ex h4 { font: 500 1.15em/1.3 var(--font-content); color: var(--text); margin: 1.2em 0 .5em; }
 .ex a { color: var(--site-text); text-decoration-line: var(--link-line); text-decoration-style: var(--link-line-style); text-underline-offset: 3px; overflow-wrap: anywhere; }
 .ex a:hover { text-decoration-line: underline; }
+/* An action link (class="action", the one content class: spec 6.4): a link that is something to do, drawn as a
+   pill from the action tokens. Its corners follow corner-radius, its type the UI font; nothing in what people
+   wrote can colour it, since style is removed from every body. */
+.ex a.action { display: inline-block; margin: .15em 0; padding: 9px 18px; border-radius: calc(20px * var(--corner)); background: var(--action); color: var(--action-ink); font: 600 15px/1.3 var(--font-ui); text-decoration: none; overflow-wrap: anywhere; transition: box-shadow calc(.2s * var(--motion)); }
+.ex a.action:hover { text-decoration-line: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--action) 28%, transparent); }
 .ex code { font: 400 .82em var(--font-mono); background: var(--chip); padding: 1px 5px; border-radius: calc(4px * var(--corner)); }
 .ex pre { background: var(--chip); border-radius: calc(8px * var(--corner)); padding: 12px 14px; overflow-x: auto; }
 .ex pre code { background: none; padding: 0; }
@@ -236,7 +255,10 @@ body.js[data-sec="following"] .tbar[data-for="following"], .tbar.on { display: f
 /* The rule and the footer, in the fixed order (spec 1.5). */
 .ifoot { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; margin-top: var(--rule-gap); padding-top: var(--rule-pad); border-top: 1px solid var(--line); font-size: 13px; color: var(--text-muted); }
 .ifoot:empty { display: none; }
-.ifoot .n { color: inherit; text-decoration: none; }
+.ifoot .n { display: inline-flex; align-items: center; gap: 5px; color: inherit; text-decoration: none; }
+.ifoot .n .ic { display: inline-grid; width: 17px; height: 17px; }
+.ifoot .n .ic svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linejoin: round; }
+.item.talk .ifoot .n { color: var(--text); }
 .ifoot .n:hover { color: var(--text); }
 .ifoot .n b { font: 500 13px var(--font-mono); color: var(--accent-2-text); }   /* accent-2: counts */
 .ifoot .terms { margin-left: auto; font-size: 12px; color: var(--text-muted); text-decoration: none; padding: 2px 8px; border-radius: calc(6px * var(--corner)); background: var(--chip); }
@@ -267,17 +289,25 @@ body.js[data-sec="following"] .tbar[data-for="following"], .tbar.on { display: f
 .srow .sdate { flex: none; font-size: 12px; color: var(--text-muted); }
 .srow .sdate:empty { display: none; }
 .srow .sttl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: var(--title-weight) 16px var(--font-title); color: var(--title); }
+/* Copy stays in reach in the pinned row while the card's own is scrolled away. */
+.srow .stools { flex: none; display: flex; align-items: center; }
+.srow .copy { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: calc(7px * var(--corner)); background: none; padding: 0; cursor: pointer; color: var(--text-muted); }
+.srow .copy:hover { color: var(--text); background: var(--chip); }
+.srow .copy svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.srow .copy.done { color: var(--site-text); }
 .srow .sttl small { font: 400 12.5px var(--font-ui); color: var(--text-muted); margin-right: 6px; }
 
-/* The thread: only on an open card. */
+/* The thread: opened by the count, apart from the body (the owner app's cards, 2026-12-01). Without the
+   script, an open card shows it, as the page's own post did. */
 .thread { display: none; }
-.item.open .thread { display: block; margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
+body:not(.js) .item.open .thread, .item.talk .thread { display: block; margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
 .cm { position: relative; padding: 12px 0 12px 40px; }
 .cm + .cm { border-top: 1px solid var(--line); }
 .cm > .avatar, .cm > .av, .cm > :first-child { position: absolute; left: 0; top: 12px; width: 28px; height: 28px; }
 .cm-meta { display: flex; gap: 8px; font-size: 12.5px; color: var(--text-muted); }
 .cm-meta a { font-weight: 500; color: var(--accent-2-text); text-decoration: none; }
 .cm-meta a.cm-d { font-weight: 400; color: var(--text-muted); }
+.cm-meta a.cm-hp { margin-left: -4px; font-weight: 400; font-size: .9em; color: var(--text-muted); }   /* a commenter shown by its website: its polis site */
 .cm-meta a.cm-d:hover { color: var(--site-text); text-decoration: underline; text-underline-offset: 3px; }
 .item.cmt .on .site a { color: inherit; text-decoration: none; }
 .item.cmt .on .site a:hover { color: var(--accent-2-text); text-decoration: underline; text-underline-offset: 3px; }
@@ -294,6 +324,8 @@ h1.on { font-weight: 400; }   /* a comment's own page: what it answered is its h
 .item.cmt .on a.pq { color: var(--text-soft); text-decoration: none; }
 .item.cmt .on a.pq:hover { color: var(--accent-2-text); text-decoration: underline; text-underline-offset: 3px; }
 .item.cmt .ex { color: var(--text); padding: 10px 16px 11px 15px; border-left: 2px solid var(--site-mid); border-radius: 0 calc(10px * var(--corner)) calc(10px * var(--corner)) 0; background: color-mix(in srgb, var(--site) 5%, transparent); }
+/* Its fade is the panel's tint over the card's colour, as the panel is drawn. */
+.item.cmt .ex::after { background: linear-gradient(transparent, color-mix(in srgb, var(--site) 5%, transparent)), linear-gradient(transparent, var(--card)); }
 
 /* Where a comment is shown: on the post it answered, once that post's author blessed it. */
 .cfoot .shown { color: var(--text-muted); }
@@ -304,9 +336,22 @@ h1.on { font-weight: 400; }   /* a comment's own page: what it answered is its h
    are the other site's to choose. */
 .item.people .hh { font-weight: 400; color: var(--text-muted); }
 .item.people .sum { margin: 0 0 12px; font: 400 15px/1.5 var(--font-content); color: var(--text-muted); }
-.rowp { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); color: var(--text-soft); text-decoration: none; font-size: 14px; }
-.rowp:hover { color: var(--site-text); }
-.rowp .h { font-weight: 500; }
+/* A row is two lines: the address (and the mark) go to the site; under it the site's latest post goes to the
+   post, its date at the right. The address keeps the full width; only the title is cut short. */
+.rowp { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); color: var(--text-soft); font-size: 14px; }
+.rowp .ava { display: inline-flex; text-decoration: none; }
+.rowp .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.rowp .h { font-weight: 500; color: var(--text-soft); text-decoration: none; overflow-wrap: anywhere; }
+.rowp .h:hover, .rowp a.lp:hover { color: var(--site-text); }
+/* A site shown by its display website: its polis site, one quiet click away. */
+.rowp .hp { margin-left: 6px; font-size: .78em; color: var(--text-muted); text-decoration: none; }
+.rowp .hp:hover { color: var(--site-text); text-decoration: underline; }
+.rowp .l2 { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.rowp .l2[hidden] { display: none; }
+/* The title hides its overflow for the ellipsis, so its line height leaves room for italic capitals. */
+.rowp .lp { min-width: 0; font: italic 400 14px/1.5 var(--font-content); padding: 1px 2px 1px 0; color: var(--text-muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowp .lp.none { font: 400 12.5px/1.5 var(--font-ui); font-style: normal; opacity: .8; }
+.rowp .ld { flex: none; margin-left: auto; font: 400 12px var(--font-mono); color: var(--text-muted); }
 .avatar-initial.other { width: 26px; height: 26px; flex: none; font-size: 13px; background-color: var(--panel); color: var(--text-soft); }
 
 /* A card on its way, while its page is fetched: its place in the view, held. */
@@ -344,7 +389,7 @@ body.you-low .foot .made { display: none; }
   .sin { padding: 0 calc(var(--pad-r) - 19px) 0 calc(var(--pad-edge) - 5px); }
   .tbar .note, .tbar .views { display: none; }   /* on a phone the filters hide (spec 1.3); search stays */
   .item { padding: calc(var(--pad-t) - 4px) calc(var(--pad-r) - 14px) calc(var(--pad-b) - 4px) calc(var(--pad-edge) + 34px); }   /* the mark 10px from the words */
-  .hd > :first-child { left: -40px; }
+  .hd > .avatar-initial { left: -40px; }
 }
 @media (max-width: 560px) {
   .author, .foot .made { display: none; }   /* a phone: the box spans the bar; about is in the menu */

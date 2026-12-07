@@ -30,6 +30,7 @@ import (
 	"github.com/vdibart/polis-cli/cli-go/pkg/comment"
 	"github.com/vdibart/polis-cli/cli-go/pkg/deploy"
 	"github.com/vdibart/polis-cli/cli-go/pkg/discovery"
+	"github.com/vdibart/polis-cli/cli-go/pkg/dispatch"
 	"github.com/vdibart/polis-cli/cli-go/pkg/dm"
 	"github.com/vdibart/polis-cli/cli-go/pkg/feed"
 	"github.com/vdibart/polis-cli/cli-go/pkg/following"
@@ -47,6 +48,8 @@ import (
 	"github.com/vdibart/polis-cli/cli-go/pkg/render"
 	"github.com/vdibart/polis-cli/cli-go/pkg/resolve"
 	"github.com/vdibart/polis-cli/cli-go/pkg/site"
+	"github.com/vdibart/polis-cli/cli-go/pkg/sitedisplay"
+	"github.com/vdibart/polis-cli/cli-go/pkg/sitelatest"
 	"github.com/vdibart/polis-cli/cli-go/pkg/storage"
 	"github.com/vdibart/polis-cli/cli-go/pkg/stream"
 	"github.com/vdibart/polis-cli/cli-go/pkg/tag"
@@ -151,6 +154,19 @@ type Server struct {
 	// its grant is withdrawn, so the host can revoke the connection's sign-in
 	// tokens at once. nil where the host issues none.
 	ConnectionOff func(ctx context.Context, grantID string)
+	// ConnectionChanged is told when the owner changes a connection's scopes,
+	// after the new grant is signed and before the old one is withdrawn, so
+	// the host can move the connection's sign-in tokens onto the new grant.
+	// An error leaves the old grant standing. nil where the host issues none.
+	ConnectionChanged func(ctx context.Context, oldGrantID, newGrantID, newGrantURL string) error
+	// SiteLatest is where pages read each site's own latest post: polis.pub's
+	// shared cache. nil uses this site's own (filled by StartSiteLatestTicker).
+	SiteLatest sitelatest.Reader
+	// SiteDisplay is which sites have a confirmed display website: answers of
+	// items show them by it (site_display.go). Nil: shown by polis domain.
+	SiteDisplay     *sitedisplay.Cache
+	siteLatestOnce  sync.Once
+	siteLatestStore *sitelatest.FileStore
 	// SwitchedOff reports whether the host's operator has switched a feature
 	// off, right now (api/switches.go). Asked on every gated request, never
 	// copied: a tenant server is cached, so a value set at load would freeze.
@@ -284,6 +300,25 @@ type Server struct {
 	// (falls back to per-call clients).
 	SharedHTTPClient *http.Client
 
+	// DispatchQueue, when set, is the event dispatcher's queue (polis.pub's
+	// Postgres one); nil is the site's own files. DispatchSinks adds or
+	// replaces sinks by kind. Set before first use (Dispatcher()).
+	// ReaderTokens, when set, checks a reader's widget token for this site's
+	// /v1 (polis.pub sets it: api.Host.ReaderTokens).
+	ReaderTokens func(r *http.Request, token string) (api.ReaderToken, bool)
+
+	DispatchQueue     dispatch.Queue
+	DispatchSinks     map[string]dispatch.Sink
+	dispatch          dispatchState
+	dispatchStop      chan struct{}
+	dispatchStopOnce  sync.Once
+	dispatchCloseOnce sync.Once
+
+	// projectionHTTP, when set, is the client a non-local instance fetches a
+	// display website's confirmation file with (tests only; production uses
+	// the guarded client, see projectionClient).
+	projectionHTTP *http.Client
+
 	// ContentCache is a shared LRU cache for remote content fetches.
 	// Set by the hosted entry point; nil in localhost mode (no caching).
 	ContentCache *remote.LRUCache
@@ -373,6 +408,11 @@ type Server struct {
 	mutualsCacheAt    time.Time
 	mutualsOutboundMt time.Time // mtime of following.json when cached
 	mutualsInboundMt  time.Time // mtime of pub.polis.follow.json when cached
+
+	// The site's own posts and comments as feed items, kept while the public
+	// index is unchanged (loadOwnContentAsFeedItems).
+	ownContentMu sync.Mutex
+	ownContent   *ownContentCache
 
 	syncDone chan struct{} // closed by StopSync() to stop the background goroutine
 }
@@ -1153,11 +1193,11 @@ func (s *Server) GetBaseURL() string {
 // publish.PublishPost/RepublishPost. This avoids relying on package-level
 // globals which are unsafe in multi-tenant (hosted) mode where each tenant
 // has a different BaseURL.
-func (s *Server) DiscoveryConfig() *publish.DiscoveryConfig {
+func (s *Server) DiscoveryConfig() *publish.Config {
 	if s.DiscoveryURL == "" || s.BaseURL == "" {
 		return nil
 	}
-	return &publish.DiscoveryConfig{
+	return &publish.Config{
 		DiscoveryURL: s.DiscoveryURL,
 		BaseURL:      s.BaseURL,
 		Generator:    "polis-cli-go/" + s.CLIVersion,
@@ -1257,6 +1297,7 @@ func (s *Server) afterWrite() *ops.AfterWrite {
 		HooksOn:     s.EnableHooks,
 		Emit:        s.LogEvent,
 		Warn:        func(format string, args ...any) { s.LogWarn(format, args...) },
+		Dispatch:    s.dispatchWrite,
 	})
 }
 
@@ -1833,6 +1874,7 @@ func NewServer(dataDir, cliThemesDir string) *Server {
 	return &Server{
 		DataDir:      dataDir,
 		CLIThemesDir: cliThemesDir,
+		SiteDisplay:  &sitedisplay.Cache{},
 	}
 }
 
@@ -1989,6 +2031,7 @@ func (s *Server) migrateDraftsDir() {
 // Close cleans up server resources.
 func (s *Server) Close() {
 	s.StopSync()
+	s.stopDispatch()
 	if s.Logger != nil {
 		s.Logger.Close()
 	}
@@ -2124,7 +2167,7 @@ func (s *Server) syncCommentStatuses() {
 
 	hc := s.getHookConfig()
 
-	result, err := comment.SyncPendingComments(s.Site(), baseURL, client, hc)
+	result, err := comment.SyncPendingComments(s.Site(), baseURL, client, hc, s.PrivateKey)
 	if err != nil {
 		s.LogDebug("background comment sync failed: %v", err)
 		return
@@ -2513,6 +2556,12 @@ func Run(webFS fs.FS, dataDir string, opts ...RunOptions) {
 	// that work arrives as scheduled requests instead.
 	if dataMode != DataModeMirror && !server.StartsOnRequest() {
 		server.StartBackgroundSync()
+		// Deliver the site's events (webhooks) and retry what failed.
+		server.StartDispatchTicker()
+		// Keep each followed site's own latest post for the owner's views.
+		server.StartSiteLatestTicker()
+		// Show sites with a display website by its domain.
+		server.StartSiteDisplayTicker()
 	}
 
 	// Resolve port: explicit RunOptions.Port wins; otherwise auto-pick.
@@ -2644,8 +2693,9 @@ func (s *Server) GetDiscoveryDomain() string {
 
 // runtimeFilteredScopes are feed scopes that are served as runtime filters
 // over the network cache rather than materialized as separate JSONL files.
-// Only "global" needs its own file because it contains data outside the
-// unified sync boundary (posts from unfollowed domains).
+// Any other scope gets its own file. ⚠️ The one that had one, "global", is no
+// longer written or read: all polis reads the discovery service, or the
+// network cache (streamCacheForScope).
 var runtimeFilteredScopes = map[string]bool{
 	"followers": true,
 	"me":        true,
@@ -2779,9 +2829,18 @@ func (s *Server) EnsureAPIPointer() {
 // /pql/ keeps its session-based gate.
 func (s *Server) apiQuery() *api.Query {
 	return &api.Query{
-		Handler: http.HandlerFunc(publicContentMiddleware(sharedPublicContentLimiter, s.Proxy, s.handleStreamPQL)),
+		Handler: http.HandlerFunc(publicContentMiddleware(sharedPublicContentLimiter, s.Proxy, WithDisplays(s.displays, s.handleStreamPQL))),
 		Scope:   PQLScope,
 	}
+}
+
+// hostRoutes are every host operation this server serves.
+func (s *Server) hostRoutes() []api.HostRoute {
+	var all []api.HostRoute
+	for _, group := range [][]api.HostRoute{s.siteRoutes(), s.messageRoutes(), s.ownerRoutes(), s.sourceRoutes(), s.projectionRoutes(), s.eventsRoutes(), s.webhookRoutes()} {
+		all = append(all, group...)
+	}
+	return all
 }
 
 // apiHost is what this server serves to the API beyond the engine: PQL and
@@ -2791,12 +2850,18 @@ func (s *Server) apiHost() *api.Host {
 		Query:      s.apiQuery(),
 		Blessing:   &api.Blessing{Bless: s.BlessComment, Deny: s.DenyComment, Unbless: s.UnblessComment},
 		Following:  &api.Following{Follow: s.Follow, Unfollow: s.Unfollow},
-		Routes:     withAnswers(append(append(append(s.siteRoutes(), s.messageRoutes()...), s.ownerRoutes()...), s.sourceRoutes()...)),
+		Routes:     withAnswers(s.hostRoutes()),
 		Tokens:     s.AgentTokens,
 		ClientAddr: func(r *http.Request) string { return remoteIP(r, s.Proxy) },
 		// The owner's interface reaches /v1 on the owner's own sign-in.
 		OwnerSession: s.apiOwnerSession,
-		SwitchedOff:  s.SwitchedOff,
+		ReaderTokens: func(r *http.Request, token string) (api.ReaderToken, bool) {
+			if s.ReaderTokens == nil {
+				return api.ReaderToken{}, false
+			}
+			return s.ReaderTokens(r, token)
+		},
+		SwitchedOff: s.SwitchedOff,
 	}
 }
 

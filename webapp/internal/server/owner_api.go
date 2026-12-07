@@ -130,6 +130,20 @@ func (s *Server) ownerRoutes() []api.HostRoute {
 			Write: true, Destructive: true, Signs: true,
 		}, Serve: forward(s.handleConnectionOff, http.MethodPost, "/api/connections/off")},
 		{Op: apidesc.Operation{
+			Type: "pub.polis.agent", Action: "change", Method: "POST", Path: agentsPath + "/connections/change",
+			Summary: "Change what a connected agent may do",
+			Description: "Gives a live connection the scopes named (agent-grantable only: never full or tag), and it stays " +
+				"connected: a new grant is signed naming the one it replaces, the connection's tokens move to it, and " +
+				"the old grant is withdrawn. Takes effect at the agent's next request. Owner only: an agent can never " +
+				"change its own permissions.",
+			Input: apidesc.Object(map[string]any{
+				"grant_id": str("The connection's grant, from agent.list_connections."),
+				"scopes":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Everything it may do from now on, e.g. [\"read\", \"publish\", \"integrations\"]."},
+			}, "grant_id", "scopes"),
+			Auth: apidesc.AuthOwner, Scope: apidesc.ScopeFull, OwnerOnly: true,
+			Write: true, Signs: true,
+		}, Serve: s.handleConnectionChange},
+		{Op: apidesc.Operation{
 			Type: "pub.polis.agent", Action: "rosie", Method: "GET", Path: agentsPath + "/rosie",
 			Summary:     "Read whether Rosie, the site's own agent, is on",
 			Description: "Whether Rosie is on, whether she has never been switched on, since when she is off, and the history of her grant. Owner only.",

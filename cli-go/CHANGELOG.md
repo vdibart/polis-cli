@@ -5,6 +5,32 @@ All notable changes to the Go CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.72.0]
+
+The root `CHANGELOG.md` gives the upgrade notes for this release in full.
+
+### Added
+
+- **`polis post --path` and `polis republish --path`**: a post at an address its author chooses (a signed `path:` line), and moving it; `--path default` returns it to its date folder. `page_path` on `post.create`, `post.update` and `post.list`. An old address answers one 308 to the current one.
+- **`polis projection add|check|list|remove`**: authorise a website to display your site with a signed `pub.polis.attestation.projection` record, witnessed by the discovery service; `/v1/site/projections` offers the same.
+- **`polis validate`** checks a display website, compares a site's key history with the discovery service's record (`identity.key_history_witness`), and accepts a post's or comment's page address.
+- **`polis register`** warns before registering a domain that is another site's display website (`--allow-display-website`).
+- **`polis site set theme <name>`**, through the same code as `/v1/site/theme`.
+- **[Webapp]** `GET /v1/events`, webhooks (`/v1/site/webhooks`, the `integrations` scope), gather's views of all of polis and manage my network, the `action` link and its theme tokens (token contract 2), changing an agent's permissions (`agent.change`), and `polis validate`'s report from `site_validate`.
+
+### Changed
+
+- **A comment points only at a signed source**; an address naming neither a post nor a comment is refused.
+- **`polis init`** names the API call that switches Rosie on.
+- **[Webapp]** v5 post cards open and close their comments as the owner app's do (shape 0.3.24); public files carry an `ETag` and answer `304`; the following card shows each site's latest post and avatar; "how it works" is "faq".
+
+### Fixed
+
+- **The blessing list stays signed** after `polis blessing sync` and a comment move.
+- **Index titles carry no YAML quotes**; `polis rebuild --posts --comments` heals an existing index.
+- **An attestation is issued as a conditional create**, so it never overwrites a withdrawn one.
+- **[Webapp]** gather's excerpts are plain text, attestation cards say what they claim, and the all-polis views read all of polis.
+
 ## [0.71.0]
 
 The root `CHANGELOG.md` gives the upgrade notes for this release in full. This is the first signed release: `checksums.txt` carries `checksums.txt.sig`, and every archive has an SBOM.

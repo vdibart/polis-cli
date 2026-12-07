@@ -772,9 +772,10 @@ never fails the run and is never used for a defect the owner can fix. Read all f
   (`"2 signature(s) verified — 1 of them against a RETIRED key, at a claimed signing time — 0
   unsigned"`) and each finding names the artifact, the key's epoch and window, and its claimed signing
   time. A passed check with findings is still passed.
-- **The witness checks** — ⛔ **`failed` for exactly one reason: a published witness that does not
-  verify** against its discovery service's key. No witness, an unreachable discovery service, and a
-  witness of a different version never fail:
+- **The witness checks** — ⛔ **`failed` only when a published witness does not verify** against its
+  discovery service's key, or (`identity.key_history_witness` alone) when the discovery service's own
+  record of the site's keys disagrees with the published chain. No witness, an unreachable discovery
+  service, and a witness of a different version never fail:
   - **`content.witnesses`** — a census across the site's content (posts and comments; locally also
     attestations and tags): `detail` counts witnessed, unwitnessed, witnessed-but-unverifiable, and
     invalid-witness artifacts. `not_applicable` when the site publishes no witness set, or its
@@ -782,10 +783,15 @@ never fails the run and is never used for a defect the owner can fix. Read all f
     a witness whose key could not be fetched, or a retired-key pass whose earliest witness post-dates
     the key's retirement.
   - **`content.witness`** — the same question for the one artifact of a per-URL run.
-  - **`identity.key_history_witness`** — `passed` when a rotation in the chain carries a verified
-    discovery-service witness (one finding per rotation, naming its witness and date); `failed` when a
-    rotation witness does not verify; `not_applicable` when no rotation is witnessed or none could be
-    checked. Either way the text says a witness cannot reveal a rotation left out of the chain.
+  - **`identity.key_history_witness`** — the published key chain against the record kept by each
+    discovery service the site's witness set names (there is no default service). `passed` when a
+    service's record holds the same keys in the same order (keys and order only, never dates), or,
+    when no record could be compared, when a rotation in the chain carries a verified witness.
+    `failed` when a record differs (a key left out, reordered or substituted, or a rotation the service
+    never saw; the first finding names the service, the position and both keys) or a rotation witness
+    does not verify. `not_applicable`, with the reason, when the service cannot be identified (no
+    witness set), cannot be reached, or has no record of the site, and no rotation witness verified.
+    `findings` carry one line per service and one per rotation.
 - **`fatal_error`** — set when the run could not start at all (unreadable directory, unreachable
   host). When it is set, `checks` is empty and the absence of failures means nothing.
 

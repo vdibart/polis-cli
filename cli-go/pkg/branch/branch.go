@@ -593,6 +593,11 @@ var (
 		{".polis/api-keys.json", "API keys the origin's owner issued"},
 		{".polis/kay/", "the origin's AI connection (its v0 key)"},
 		{".polis/mcp/", "the origin's record of API-key calls"},
+		// Webhook subscriptions carry secrets the origin's owner shared with
+		// other websites (and addresses that may embed deploy tokens); the
+		// queue and logs would re-deliver the origin's events from the branch.
+		{".polis/subscriptions/", "the origin's webhooks and their secrets"},
+		{".polis/dispatch/", "the origin's event log and delivery queue"},
 		{site.InitPendingKey, "an unfinished init marker"},
 	}
 )

@@ -10,7 +10,7 @@ what sits **outside** it: a short list, each with its reason.
 > | Prefix | What | Documented |
 > |---|---|---|
 > | `/v1/` | **The site's API**: content, settings, agents, messages, queries | [`reference.md`](reference.md) |
-> | `/api/` | Getting signed in, the capability descriptor, the hosted account, the embeddable widget, the signed-in visitor's nav on polis.pub, and two routes the v4 shape's public pages still call | this page |
+> | `/api/` | Getting signed in, the capability descriptor, the hosted account, the embeddable widget, the signed-in visitor's nav on polis.pub, and two routes the stream shape's public pages still call | this page |
 > | `/mcp` | An instance's own MCP server, for an AI app that needs an address. Not on the hosted service | [below](#mcp-outside-api) |
 > | `/pql/<sentence>` | Every view's data path: the owner app's lists and the public site's views; `/v1/query` is the same reads through the API | [the PQL reference](../../general/reference/pql.md) |
 
@@ -45,7 +45,7 @@ The site operations this page used to write up, and the operation that does each
 | `GET /api/site/registration-status` · `/deploy-check` | `GET /v1/site/status` | `directory` and `publish` |
 | `POST /api/site/license` | `POST /v1/site/license` | |
 | `GET, POST, DELETE /api/following` | `GET, POST /v1/content/follow`, `POST /v1/content/follow/actions/delete` | |
-| `GET /api/validate` | `GET /v1/site/validate` | whether the site's files are a valid polis site, and each problem |
+| `GET /api/validate` | `GET /v1/site/validate` | whether the site's files are a valid polis site, and each problem; and `polis validate`'s report for those files, each check explained |
 | `POST /api/dm/password` | `POST /v1/messages/password` | sign-in only; the browser does the cryptography |
 | `POST /api/dm/password/rewrap` | `POST /v1/messages/password/change` | sign-in only |
 | `GET /api/nav/state` (on an instance) | none | the old app's avatar menu; polis.pub's visitor nav keeps its own (below) |
@@ -80,14 +80,15 @@ Errors are JSON.
 |---|---|---|
 | `/api/account/info` | GET | session |
 | `/api/account/change-email` | POST | session |
+| `/api/account/invites` | GET, POST | session: the owner's invitations (GET the state: `link`, `mail`, `left`, and when none are left `reason` and `next_open`; POST `{"emails": [...]}` sends, at most 3 in any 24 hours and none on a third day in a row) |
 | `/api/export/request` | POST | session |
 | `/api/export/download` | GET | the one-time link that `/api/export/request` emails |
 
 ### The embeddable widget
 
 **Why outside:** the widget is polis.pub's own service, not part of a site's API. Its script loads from
-polis.pub, and the widget token, the cross-origin access to these routes and the signups that make an account
-all exist only on the hosted service. A self-hosted or remote instance does not offer it: its
+polis.pub, and the widget token and the cross-origin access to these routes exist only on the hosted service; a
+reader with no site yet is sent to polis.pub's front-page signup. A self-hosted or remote instance does not offer it: its
 `/api/widget/connect` answers `501`, so a visitor whose own site is elsewhere cannot connect. The page the
 widget sits on can be anywhere. Its writes run the same code the API's do.
 
@@ -95,9 +96,9 @@ widget sits on can be anywhere. Its writes run the same code the API's do.
 |---|---|---|
 | `/api/widget/connect` | GET | owner; on hosted, a session, answered by the hosted service |
 | `/api/widget/token` | GET | session (hosted) |
-| `/api/widget/comment` | POST | widget token |
-| `/api/widget/follow` | POST, DELETE | widget token |
-| `/api/widget/signup-and-publish` · `/signup-and-follow` | POST | none: creates an account from an email address (hosted, apex domain) |
+| `/api/widget/comment` | POST | widget token. Kept for copies of the widget before 1.7.0; 1.7.0 calls `comment.create` on the reader's site |
+| `/api/widget/follow` | POST, DELETE | widget token. Kept as above; 1.7.0 calls `follow.create` / `follow.delete` |
+| `/api/widget/signup-and-publish` · `/signup-and-follow` | POST | none. Retired (widget 1.8.0): they create nothing and answer `410` with `signup_url`, polis.pub's front-page signup, which makes a site only once its email is confirmed (hosted, apex domain) |
 
 ### The capability descriptor and operator calls
 
@@ -115,9 +116,9 @@ hosted service. A self-hosted or remote instance has no such route.
 |---|---|---|
 | `/api/nav/state` | GET | session, or the widget token |
 
-### Public pages of the v4 shape
+### Public pages of the stream shape
 
-**A named exception for as long as the v4 shape exists, and not a contract:** these two are kept only because the public pages of the v4 stream shape (`pub.polis.shapes.v4`)
+**A named exception for as long as the stream shape exists, and not a contract:** these two are kept only because the public pages of the stream shape (`pub.polis.shapes.v4`)
 call them from every visitor's browser. That shape is no longer offered to new sites but still renders sites that
 use it, exactly as before; when it goes, so do these. A client reads the same things through `/v1` (`post.body`; the latest
 comment through the query operation), never through these.

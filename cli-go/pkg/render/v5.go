@@ -34,6 +34,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/vdibart/polis-cli/cli-go/pkg/attestation"
+	"github.com/vdibart/polis-cli/cli-go/pkg/postpath"
 	"html"
 	"net/url"
 	"os"
@@ -44,7 +46,6 @@ import (
 	"github.com/vdibart/polis-cli/cli-go/pkg/bundle"
 	"github.com/vdibart/polis-cli/cli-go/pkg/following"
 	"github.com/vdibart/polis-cli/cli-go/pkg/license"
-	"github.com/vdibart/polis-cli/cli-go/pkg/metadata"
 	"github.com/vdibart/polis-cli/cli-go/pkg/site"
 	"github.com/vdibart/polis-cli/cli-go/pkg/sitemap"
 	"github.com/vdibart/polis-cli/cli-go/pkg/storage"
@@ -67,7 +68,8 @@ type v5Post struct {
 	source    string // its signed source, site-relative
 	title     string
 	published string
-	version   string // the index's current_version: what its card shows changes with it
+	version   string   // the index's current_version: what its card shows changes with it
+	previous  []string // the sources it moved from: comments made against them are its
 }
 
 // v5Comment is one of the site's own comments, made on someone's post.
@@ -125,7 +127,12 @@ func (r *PageRenderer) renderV5All(force bool) (*RenderStats, error) {
 		}
 		commentFolded[i] = card
 	}
+	elsewhere := r.postPagesElsewhere()
 	for i, p := range posts {
+		if elsewhere {
+			r.removeV5PostPage(p.page)
+			continue
+		}
 		card, head, err := r.v5PostCard(p, true)
 		if err != nil {
 			return nil, err
@@ -186,7 +193,7 @@ func (r *PageRenderer) renderV5All(force bool) (*RenderStats, error) {
 // loadV5Items reads the public index: the site's posts and its own comments,
 // newest first, each with its own page's address.
 func (r *PageRenderer) loadV5Items() ([]v5Post, []v5Comment, error) {
-	entries, err := metadata.LoadPublicIndex(r.config.Site)
+	entries, err := r.publicIndexEntries()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -201,6 +208,7 @@ func (r *PageRenderer) loadV5Items() ([]v5Post, []v5Comment, error) {
 				title:     e.Title,
 				published: e.Published,
 				version:   e.CurrentVersion,
+				previous:  e.Previous,
 			})
 		case e.Type == "comment" || strings.HasPrefix(e.Path, "comments/"):
 			comments = append(comments, v5Comment{
@@ -252,7 +260,7 @@ func (r *PageRenderer) v5PostCard(p v5Post, open bool) (string, string, error) {
 	}
 	vars["body"] = bodyHTML
 	if !open {
-		vars["body"] = v5Opening(body) // a neighbour carries its opening lines, never its full words (4.2, SEO rule 3)
+		vars["body"] = V5FoldedOpening(string(src), false) // a neighbour carries its opening lines, never its full words (4.2, SEO rule 3)
 	}
 	vars["terms"] = v5TermsLink(license.ParseBlock(string(src)), open)
 
@@ -267,8 +275,8 @@ func (r *PageRenderer) v5PostCard(p v5Post, open bool) (string, string, error) {
 		for _, c := range blessed {
 			// The date links to the comment on its writer's own site: a blessed
 			// comment shown here is a copy, and the copy points to the original (4.1).
-			fmt.Fprintf(&t, `<div class="cm">%s<div class="cm-meta"><a href="https://%s" rel="noopener">%s</a><a class="cm-d" href="%s" rel="noopener" target="_blank">%s</a></div><div class="cm-x">%s</div></div>`,
-				c.AuthorAvatarHTML, html.EscapeString(c.AuthorDomain), html.EscapeString(c.AuthorDomain), html.EscapeString(V5CommentPage(c.URL)), html.EscapeString(v5Date(c.Published)), c.Content)
+			fmt.Fprintf(&t, `<div class="cm">%s<div class="cm-meta">%s<a class="cm-d" href="%s" rel="noopener" target="_blank">%s</a></div><div class="cm-x">%s</div></div>`,
+				c.AuthorAvatarHTML, v5CommentAuthor(c.AuthorDomain), html.EscapeString(V5CommentPage(c.URL)), html.EscapeString(v5Date(c.Published)), c.Content)
 		}
 		if len(blessed) == 0 {
 			t.WriteString(`<div class="cm-none">No comments yet.</div>`)
@@ -336,7 +344,7 @@ func (r *PageRenderer) v5CommentCard(c v5Comment, open bool) (string, string, st
 	vars["reply_site"] = html.EscapeString(domain)
 	vars["body"] = bodyHTML
 	if !open {
-		vars["body"] = v5Opening(stripFrontmatter(string(src)))
+		vars["body"] = V5FoldedOpening(string(src), true)
 	}
 	vars["terms"] = v5TermsLink(license.ParseBlock(string(src)), open)
 	if replyURL != "" && r.v5CommentBlessed(c.source) {
@@ -407,7 +415,7 @@ func (r *PageRenderer) v5AboutCard() string {
 // whether it is open.
 func (r *PageRenderer) v5ItemVars(page, published string, open bool) map[string]string {
 	vars := map[string]string{
-		"path": "/" + strings.TrimPrefix(page, "/"),
+		"path": "/" + strings.TrimPrefix(v5Address(strings.TrimPrefix(page, "/")), "/"),
 		"date": html.EscapeString(v5Date(published)),
 		"iso":  html.EscapeString(formatISO(published)),
 		"mark": r.v5Mark(),
@@ -460,6 +468,7 @@ func (r *PageRenderer) writeV5Page(page, section string, single bool, cards, tit
 		"mark":           r.v5Mark(),
 		"section":        section,
 		"body_class":     "",
+		"body_attrs":     "",
 		"cards":          cards,
 		"canonical_url":  html.EscapeString(r.buildURL(v5Address(page))),
 		"v5_version":     bundle.V5ShapeVersion,
@@ -484,6 +493,11 @@ func (r *PageRenderer) writeV5Page(page, section string, single bool, cards, tit
 	vars["menu"] = v5Menu(section, r.getAuthorDomain(), tools)
 	if single {
 		vars["body_class"] = " single"
+	}
+	// A projected site's post pages live on its display website: the page's
+	// script then fills cards from the query, never from a post page.
+	if r.postPagesElsewhere() {
+		vars["body_attrs"] = ` data-posts-elsewhere="1"`
 	}
 	out, err := r.renderV5("frame", vars)
 	if err != nil {
@@ -661,7 +675,11 @@ func (r *PageRenderer) v5Templates() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	row, err := r.renderV5("person", map[string]string{"domain": "⟪domain⟫", "initial": "⟪initial⟫"})
+	slots := map[string]string{}
+	for _, k := range []string{"domain", "initial", "mark_style", "post_url", "post_title", "post_date", "post_hidden", "none_hidden", "site_url", "name", "name_title", "polis_link"} {
+		slots[k] = "⟪" + k + "⟫"
+	}
+	row, err := r.renderV5("person", slots)
 	if err != nil {
 		return "", err
 	}
@@ -688,6 +706,13 @@ func v5Address(page string) string {
 		return ""
 	case "about.html":
 		return "about"
+	}
+	// A post at its author's path is addressed exactly as they wrote it,
+	// without the file's .html (the server answers it from the .html file).
+	if p := strings.TrimPrefix(page, "/"); strings.HasSuffix(p, ".html") && !strings.HasPrefix(p, "posts/") && !strings.HasPrefix(p, "comments/") && !strings.Contains(p, "/.") {
+		if _, custom := postpath.FromSource(postpath.PostDir + strings.TrimSuffix(p, ".html") + ".md"); custom {
+			return strings.TrimSuffix(p, ".html")
+		}
 	}
 	return page
 }
@@ -962,6 +987,20 @@ func v5Stream(folded []string, i int, open string) string {
 	return b.String()
 }
 
+// V5FoldedOpening is the words a folded v5 card shows for one of the site's own
+// posts (comment false) or comments, from the item's source file: the HTML in
+// its body. ⭐ The one definition: the server's folded card and the item a
+// query answers (opening_html, which the shape's script puts in a card it
+// loads) both come from here, so a card loaded as the reader scrolls shows
+// what the server would have drawn.
+func V5FoldedOpening(src string, comment bool) string {
+	body := stripFrontmatter(src)
+	if !comment {
+		body = StripLeadingTitleHeading(body, parseFrontmatter(src)["title"])
+	}
+	return v5Opening(body)
+}
+
 // v5Opening is a folded card's words: the item's opening lines, about one
 // paragraph cut at a sentence, as plain text. A neighbour never carries an
 // item's full words, so no page repeats another's text (4.2, SEO rule 3);
@@ -1032,8 +1071,10 @@ func (r *PageRenderer) writeV5Sitemap(posts []v5Post, comments []v5Comment, modO
 	if len(posts) > 0 {
 		add("index.html", modOf(posts[0].source))
 	}
-	for _, p := range posts {
-		add(p.page, modOf(p.source))
+	if !r.postPagesElsewhere() {
+		for _, p := range posts {
+			add(p.page, modOf(p.source))
+		}
 	}
 	for _, c := range comments {
 		add(c.page, modOf(c.source))
@@ -1048,4 +1089,39 @@ func (r *PageRenderer) writeV5Sitemap(posts []v5Post, comments []v5Comment, modO
 		return fmt.Errorf("build sitemap: %w", err)
 	}
 	return sitemap.Write(r.config.Site, body)
+}
+
+// postPagesElsewhere: the site has authorised a display website (a live
+// projection), so its post pages live there and none is written here (plan
+// S33). The site's front page, about page and comments are unchanged.
+func (r *PageRenderer) postPagesElsewhere() bool {
+	return attestation.HasLiveProjection(r.config.Site)
+}
+
+// removeV5PostPage deletes a post page rendered before the site was
+// projected; it is written again by the first render after the projection is
+// withdrawn.
+func (r *PageRenderer) removeV5PostPage(page string) {
+	_ = r.config.Site.Store().Delete(context.Background(), page, storage.IgnoreMissing())
+}
+
+// DisplayOf, when a host sets it, is a site's confirmed display website
+// ("https://…", "" when none): a page it renders shows a commenter with one by
+// it, its polis site one quiet click away. Unset (the CLI), every commenter is
+// shown by its polis domain. A rendered page keeps what it showed until it is
+// rendered again.
+var DisplayOf func(domain string) string
+
+// v5CommentAuthor is a comment's author line: its site, by its display
+// website when it has one.
+func v5CommentAuthor(domain string) string {
+	d := html.EscapeString(domain)
+	if DisplayOf != nil {
+		if o := DisplayOf(domain); strings.HasPrefix(o, "https://") && !strings.ContainsAny(o[len("https://"):], "/?#\"\\ <>") {
+			name := html.EscapeString(strings.TrimPrefix(o, "https://"))
+			return `<a href="` + html.EscapeString(o) + `" rel="noopener" title="` + name + `, the website of ` + d + `">` + name + `</a>` +
+				`<a class="cm-hp" href="https://` + d + `" rel="noopener" title="` + d + `, where this site is signed">polis</a>`
+		}
+	}
+	return `<a href="https://` + d + `" rel="noopener">` + d + `</a>`
 }

@@ -255,9 +255,15 @@ func SignComment(site storage.Site, draft *CommentDraft, authorIdentity, siteURL
 	if len(generator) > 0 && generator[0] != "" {
 		gen = generator[0]
 	}
-	// Normalize URLs to .md format (defense-in-depth)
-	draft.InReplyTo = polisurl.NormalizeToMD(draft.InReplyTo)
-	draft.RootPost = polisurl.NormalizeToMD(draft.RootPost)
+	// ⛔ A comment points only at a signed source: a page address it was given
+	// is converted, and one that names no post or comment is refused.
+	var err error
+	if draft.InReplyTo, err = SourceAddress(draft.InReplyTo); err != nil {
+		return nil, err
+	}
+	if draft.RootPost, err = SourceAddress(draft.RootPost); err != nil {
+		return nil, err
+	}
 
 	if draft.InReplyTo == "" {
 		return nil, fmt.Errorf("in_reply_to is required")
@@ -439,7 +445,11 @@ signature: %s
 // When moving to blessed status, uses date-based directory structure (content/pub.polis.core/comment/YYYYMMDD/).
 // Other statuses use .polis/bundles/pub.polis.core/comments/<status>/.
 // When moving to blessed, also adds the comment to index.jsonl.
-func MoveComment(site storage.Site, commentID, fromStatus, toStatus string) error {
+//
+// privateKey is the site's own identity key: the owner's instance signs the
+// blessing list it writes, so the list keeps verifying after the move. An
+// empty key writes it unsigned (and clears a stale signature).
+func MoveComment(site storage.Site, commentID, fromStatus, toStatus string, privateKey []byte) error {
 	if err := lookupCommentID(commentID); err != nil {
 		return err
 	}
@@ -549,7 +559,7 @@ func MoveComment(site storage.Site, commentID, fromStatus, toStatus string) erro
 		if err := metadata.AppendCommentToIndex(
 			site,
 			relativePath,
-			fm["title"],
+			unquoteYAMLTitle(fm["title"]),
 			published,
 			version,
 			inReplyToURL,
@@ -560,10 +570,10 @@ func MoveComment(site storage.Site, commentID, fromStatus, toStatus string) erro
 
 		// Add to blessed-comments.json so rendered posts show the comment
 		postPath := extractPostPath(inReplyToURL)
-		if err := metadata.AddBlessedComment(site, postPath, metadata.BlessedComment{
+		if err := metadata.AddBlessedCommentSigned(site, postPath, metadata.BlessedComment{
 			URL:     commentURL,
 			Version: version,
-		}); err != nil {
+		}, privateKey); err != nil {
 			// Log but don't fail
 			_ = err
 		}
@@ -654,7 +664,7 @@ func PublishComment(site storage.Site, commentID string) error {
 	if err := metadata.AppendCommentToIndex(
 		site,
 		relativePath,
-		fm["title"],
+		unquoteYAMLTitle(fm["title"]),
 		fm["published"],
 		version,
 		inReplyToURL,

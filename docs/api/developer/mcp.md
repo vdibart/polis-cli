@@ -2,6 +2,8 @@
 
 *For* [Developers](../../README.md#building-on-polis) — *Kind* [Reference](../../README.md#kinds-of-page) — *Component* [Webapp](../../webapp/README.md) — *Code* [`cli-go/pkg/mcpgen`](../../../cli-go/pkg/mcpgen) — *See also* [guide](../../webapp/user/connect-your-ai.md) · [tour](../../handbook/agent-access.md) · [spec](../../signet/spec/delegation.md)
 
+> **Scope note.** polis.pub's hosted service is not in the public repository, so the files this page names under `webapp/internal/hosted/` cannot be opened here. The [API reference](reference.md) is the public contract for what its `/mcp` serves.
+
 How an AI agent reaches a polis site: one API described once, MCP tools generated from that description,
 three servers that serve them, and the grant that bounds every call. This page is the architecture; the
 contract for each operation, token and scope is the [API reference](reference.md), and how to connect, for a

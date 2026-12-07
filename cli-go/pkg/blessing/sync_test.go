@@ -76,7 +76,7 @@ func TestSyncBlessedComments_AddsNewComments(t *testing.T) {
 	})
 	defer server.Close()
 
-	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server))
+	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server), nil)
 	if err != nil {
 		t.Fatalf("SyncBlessedComments: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestSyncBlessedComments_OnlySyncsPostOwnerSide(t *testing.T) {
 	server := newStreamServer(t, "bob.com", events)
 	defer server.Close()
 
-	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server))
+	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server), nil)
 	if err != nil {
 		t.Fatalf("SyncBlessedComments: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestSyncBlessedComments_SkipsExisting(t *testing.T) {
 	})
 	defer server.Close()
 
-	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server))
+	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server), nil)
 	if err != nil {
 		t.Fatalf("SyncBlessedComments: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestSyncBlessedComments_EmptyDSResponse(t *testing.T) {
 	server := newStreamServer(t, "bob.com", []discovery.StreamEvent{})
 	defer server.Close()
 
-	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server))
+	result, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server), nil)
 	if err != nil {
 		t.Fatalf("SyncBlessedComments: %v", err)
 	}
@@ -228,7 +228,7 @@ func TestSyncBlessedComments_DSFailure(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server))
+	_, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server), nil)
 	if err == nil {
 		t.Fatal("expected error on DS failure")
 	}
@@ -244,7 +244,7 @@ func TestSyncBlessedComments_NoBlessedFileYet(t *testing.T) {
 	})
 	defer server.Close()
 
-	_, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server))
+	_, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server), nil)
 	if err == nil {
 		t.Fatal("expected error when blessed.json does not exist")
 	}
@@ -259,7 +259,7 @@ func TestSyncBlessedComments_ExtractsPostPathFromTargetURL(t *testing.T) {
 	})
 	defer server.Close()
 
-	_, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server))
+	_, err := SyncBlessedComments(siteDir, "bob.com", clientFor(server), nil)
 	if err != nil {
 		t.Fatalf("SyncBlessedComments: %v", err)
 	}

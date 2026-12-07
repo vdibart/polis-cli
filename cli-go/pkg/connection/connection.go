@@ -110,6 +110,10 @@ type Issued struct {
 // name ValidName refuses. Duplicate scopes are kept once; render is stored as
 // appearance.
 func Issue(cfg Config, name, provider string, scopes []string) (*Issued, error) {
+	return issue(cfg, name, provider, scopes, "")
+}
+
+func issue(cfg Config, name, provider string, scopes []string, replaces string) (*Issued, error) {
 	if !ValidName(name) {
 		return nil, fmt.Errorf("a connection's name is 1 to 64 letters, digits, spaces, dots, dashes or underscores, starting with a letter or digit")
 	}
@@ -139,6 +143,9 @@ func Issue(cfg Config, name, provider string, scopes []string) (*Issued, error) 
 			attestation.GrantKeyScopes:     strings.Join(clean, " "),
 		},
 	}
+	if replaces != "" {
+		rec.Payload[attestation.GrantKeyReplaces] = replaces
+	}
 	id, err := attestation.Issue(cfg.Site, rec, cfg.PrivateKey)
 	if err != nil {
 		return nil, err
@@ -147,6 +154,81 @@ func Issue(cfg Config, name, provider string, scopes []string) (*Issued, error) 
 	out.Registered, out.RegisterErr = register(cfg, rec, id)
 	_ = agent.RefreshProjections(cfg.Site)
 	return out, nil
+}
+
+// ErrUnchanged is a change to the scopes a connection already has.
+var ErrUnchanged = errors.New("the connection already has exactly those permissions")
+
+// ErrNotAConnection is a grant that is not a live connection's.
+var ErrNotAConnection = errors.New("not a live connection")
+
+// Changed is a connection whose scopes were changed.
+type Changed struct {
+	*Issued
+	// Previous is the grant it replaced, now withdrawn.
+	Previous string
+	// WithdrawErr is set when the new grant stands and the old one could not
+	// be withdrawn: the connection works on the new grant, and the old one
+	// must be switched off by hand.
+	WithdrawErr error
+}
+
+// Change gives a live connection new scopes while it stays connected.
+//
+// ⭐ A grant is a signed, append-only record, so a change is never an edit:
+// a NEW grant for the same agent and provider, naming the old one it replaces,
+// then repoint (the caller moves every credential presenting the old grant to
+// the new one), then the old grant is withdrawn. In that order, so the
+// connection always has a live grant. If repoint fails, the new grant is
+// withdrawn and the old one stands, untouched.
+//
+// ⛔ Owner only, like Withdraw: the caller is the owner's own request. Only
+// connections (behaviour set agent/N) change; Rosie's grant is not one.
+func Change(cfg Config, grantID string, scopes []string, repoint func(newID, newURL string) error) (*Changed, error) {
+	clean, err := Scopes(scopes)
+	if err != nil {
+		return nil, err
+	}
+	old, err := attestation.Load(cfg.Site, grantID)
+	if err != nil || old.Predicate != attestation.PredicateGrant {
+		return nil, ErrNotAConnection
+	}
+	base := strings.TrimRight(cfg.BaseURL, "/")
+	oldURL := attestation.RecordURL(base, grantID)
+	live, lerr := Resolve(cfg.Site, oldURL)
+	if lerr != nil || live == nil {
+		return nil, ErrNotAConnection
+	}
+	if sameScopes(strings.Fields(old.Payload[attestation.GrantKeyScopes]), clean) {
+		return nil, ErrUnchanged
+	}
+	out, err := issue(cfg, old.Payload[attestation.GrantKeyAgent], old.Payload[attestation.GrantKeyProvider], clean, oldURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := repoint(out.ID, out.URL); err != nil {
+		_ = Withdraw(cfg, out.ID)
+		return nil, fmt.Errorf("the connection could not be moved to its new permissions, so nothing changed: %w", err)
+	}
+	ch := &Changed{Issued: out, Previous: oldURL}
+	ch.WithdrawErr = Withdraw(cfg, grantID)
+	return ch, nil
+}
+
+func sameScopes(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	set := map[string]bool{}
+	for _, s := range a {
+		set[s] = true
+	}
+	for _, s := range b {
+		if !set[s] {
+			return false
+		}
+	}
+	return true
 }
 
 // Scopes validates and normalises a requested scope list.

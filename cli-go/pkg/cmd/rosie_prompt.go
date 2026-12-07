@@ -17,9 +17,10 @@ import (
 // ⛔ NOTHING IS PRE-SELECTED. Enter, a typo and a read error all leave her off —
 // the licence prompt's rule, for the same reason: a default nobody chose is not
 // a choice. The cost is asymmetric the other way round too: switching her on
-// later is one click in Settings → Rosie.
+// later is one request to the site's API (rosieSwitch).
 //
-// ⛔ THE WORDS ARE agent.RosieText — the same source Settings → Rosie renders.
+// ⛔ THE WORDS ARE agent.RosieText — the same source the site's Rosie settings
+// (GET /v1/agents/rosie) serve.
 //
 // ⚠️ Only ever called for an interactive terminal. A non-interactive init states
 // nothing, and `--json` is never prompted.
@@ -45,7 +46,8 @@ func PromptForRosie(in io.Reader, out io.Writer) bool {
 func switchRosieOnAtInit(dir, base, privateKeyPath string) {
 	if strings.TrimSpace(base) == "" {
 		fmt.Println("[i] Rosie: not switched on — she needs your site's address.")
-		fmt.Println("    Set POLIS_BASE_URL, then switch her on in the web app (`polis-full serve` or `polis-server`): Settings → Rosie.")
+		fmt.Println("    Set POLIS_BASE_URL, then, with the web app running (`polis-full serve` or `polis-server`),")
+		fmt.Println("    switch her on with the site's API: " + rosieSwitch(true))
 		return
 	}
 	st := storage.NewPOSIX(dir)
@@ -72,12 +74,20 @@ func switchRosieOnAtInit(dir, base, privateKeyPath string) {
 		"agent": agent.Rosie, "basis": w.Basis, "behaviours": w.Behaviours, "grant_url": w.URL, "trigger": "init",
 	})
 	fmt.Println("[✓] Rosie: on. She works while the web app runs (`polis-full serve` or `polis-server`).")
-	fmt.Println("    Switch her off at any time in Settings → Rosie.")
+	fmt.Println("    Switch her off at any time with the site's API: " + rosieSwitch(false))
 }
 
 // describeRosieDeclined says how to switch her on later — the difference between
 // declining a choice and never being told there was one.
 func describeRosieDeclined() {
 	fmt.Println("[i] Rosie: off. Comments will wait for you to approve them yourself.")
-	fmt.Println("    Switch her on whenever you like in the web app (`polis-full serve` or `polis-server`): Settings → Rosie.")
+	fmt.Println("    Switch her on whenever you like, with the web app running (`polis-full serve` or `polis-server`),")
+	fmt.Println("    through the site's API: " + rosieSwitch(true))
+}
+
+// rosieSwitch names the one way to switch Rosie on or off: the owner-only
+// operation agent.set_rosie. There is no CLI command for it, and the v5 owner
+// app shows her state (enhance › Agents) without switching it.
+func rosieSwitch(on bool) string {
+	return fmt.Sprintf(`POST /v1/agents/rosie {"on": %t} (owner only).`, on)
 }

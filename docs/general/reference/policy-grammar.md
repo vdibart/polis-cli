@@ -4,6 +4,8 @@
 
 Authoritative specification for polis policy rules (v2, current).
 
+> **Scope note.** The discovery service is not in the public repository, so the files this page names under `discovery-service/` cannot be opened here. For Layer 3, this page is the public statement of what they implement.
+
 This document exists so that the layered model and verb-by-layer matrix do
 not have to be re-derived from code. If something in the implementation
 disagrees with this document, the implementation is the source of truth for

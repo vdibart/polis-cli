@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/vdibart/polis-cli/cli-go/pkg/discovery"
+	"github.com/vdibart/polis-cli/cli-go/pkg/feed"
 	"github.com/vdibart/polis-cli/cli-go/pkg/signing"
 )
 
@@ -88,4 +90,42 @@ func postSearchDS(t *testing.T, records string) *httptest.Server {
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// ⛔ All polis never reads the "global" feed cache: nothing has written it
+// since its sync was removed, so it holds only what it had then. A read that
+// does not go to the discovery service (a search, the "new" qualifier) answers
+// from the network cache, and a stale global item must not surface.
+func TestAllPolisNeverReadsTheDeadGlobalFeedCache(t *testing.T) {
+	s := newConfiguredServer(t)
+	now := time.Now().UTC()
+	stale := feed.NewScopedCacheManager(s.Site(), s.GetDiscoveryDomain(), "global")
+	if _, err := stale.MergeItems([]feed.FeedItem{
+		{Type: "comment", Title: "Garden stale", URL: "https://stale.example/comments/g.html", Published: now.Add(-time.Hour).Format(time.RFC3339), AuthorURL: "https://stale.example", AuthorDomain: "stale.example"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seedNetworkFeed(t, s, []feed.FeedItem{
+		{Type: "comment", Title: "Garden fresh", URL: "https://fresh.example/comments/g.html", Published: now.Add(-time.Hour).Format(time.RFC3339), AuthorURL: "https://fresh.example", AuthorDomain: "fresh.example"},
+	})
+
+	for _, q := range []string{
+		"scope=all-polis&type=comments&time=24h&search=garden",
+		"scope=all-polis&type=comments&time=24h&qualifier=new",
+	} {
+		code, resp := streamRequest(t, s, q)
+		if code != http.StatusOK {
+			t.Fatalf("%s: %d %v", q, code, resp)
+		}
+		items, _ := resp["items"].([]interface{})
+		var domains []string
+		for _, it := range items {
+			m, _ := it.(map[string]interface{})
+			d, _ := m["author_domain"].(string)
+			domains = append(domains, d)
+		}
+		if len(domains) != 1 || domains[0] != "fresh.example" {
+			t.Errorf("%s: authors %v, want only the network cache's fresh.example", q, domains)
+		}
+	}
 }

@@ -2,6 +2,8 @@
 
 *For* [Reviewers](../../README.md#reviewing-the-security-and-identity-design) — *Kind* [Concept](../../README.md#kinds-of-page) — *See also* [spec](../../signet/spec/signing-base.md) · [spec](../../signet/spec/key-history.md) · [recipe](../../signet/recipes/05-verify-a-site.md)
 
+> **Scope note.** The discovery service is not in the public repository, so the files this page names under `discovery-service/` cannot be opened here. The [DS API reference](../../ds/developer/api-reference.md) is the public contract for its behaviour.
+
 Polis takes a fundamentally different approach to security than traditional social platforms. Rather than relying on a central authority to authenticate users and protect content, polis uses cryptographic signatures to bind content to a site and to prove it has not been altered. Every post, comment, and interaction is signed with the site's Ed25519 private key, and anyone can verify it by checking the signature against the public key the site publishes.
 
 **A valid signature proves that the site's key signed. It cannot show who was holding the key.** The protocol does not specify who holds a site's private key, and nothing in a signature records it. Where the author is the key's only holder, a signature is the author's. Where anyone else also holds the key — a hosting service, a shared machine, a team, a backup, a thief — that party's signatures are valid and indistinguishable from the author's own. See [Key Custody](#key-custody) and [What a Signature Does Not Tell You](#what-a-signature-does-not-tell-you).
@@ -642,6 +644,38 @@ it. Exhausting a recipient now takes many addresses. It is visible as `dm.delive
 | **Mitigation** | Each token has an hourly write budget on `/v1`, with a smaller one for deletes, answered past that with `429` and `Retry-After` (the numbers are in the [API reference](../../api/developer/reference.md#personal-tokens-and-grants); Section 8.11). Every write is in the site's private act log with its grant, and signed writes carry the marker, so the owner can find every act of one connection. Switching the connection off stops it at the next request |
 | **Residual risk** | Within its budget an agent can still publish, comment or bless far more than the owner meant, and those acts are validly signed. The budget is per process and starts again after a restart. The owner's own full-access token is not limited. Reaching the budget is not yet mailed to the owner: that notice waits on a per-connection pause |
 
+### 7.25 Server-Side Request Forgery Through a Webhook or a Website Check
+
+| Aspect | Detail |
+|--------|--------|
+| **Attack** | Someone with access to a site's API sets a webhook (or asks the site to check a website it will display) at an address inside the operator's network (a cloud metadata endpoint, a private database, the service itself on loopback), so the server makes the request for them |
+| **Mitigation** | On every instance but a local one, the server fetches such an address only through a guarded client that dials public addresses on ports 80 and 443 alone, decided on the address actually connected to after DNS, so a name that resolves inward and a redirect to one are both refused. A webhook's address is also checked when it is registered (https only, every resolved address public). No redirect is followed, each request has a short timeout, a webhook's response body is ignored and a website's confirmation file is capped at 64 KB. A connected agent's webhook is live only to a website the owner has already authorised to display the site; any other address waits for the owner |
+| **Residual risk** | A local instance (the owner's own machine) deliberately allows its own network. A public address that answers slowly can hold a delivery for its timeout |
+
+### 7.26 A Forged or Replayed Webhook
+
+| Aspect | Detail |
+|--------|--------|
+| **Attack** | Someone sends a website's webhook receiver a request that looks like it came from the site (to make it rebuild, or to feed it a false event), or replays a real one |
+| **Mitigation** | Every delivery is signed: `Polis-Signature: t=<unix>,v1=<HMAC-SHA256 of "<t>.<body>">` under a per-subscription secret shown to the owner once. A receiver checks the HMAC in constant time, refuses a `t` more than a few minutes old, and skips an event id it has seen (delivery is at least once). A payload carries no content, only what changed and where; the receiver reads the site's own signed files |
+| **Residual risk** | The secret lives in the site's private configuration and in the receiver's; either side leaking it lets a forger sign. Removing the subscription and adding a new one replaces it |
+
+### 7.27 A Display Website Misusing Its Readers' Tokens
+
+| Aspect | Detail |
+|--------|--------|
+| **Attack** | A site's own website (a display authorised by the site, see the attestation spec's `projection`) runs script that takes the widget tokens its readers' sites issued to it, and comments or follows as those readers, there or elsewhere |
+| **Mitigation** | A reader's token is issued by the reader's own site, only after the reader confirms on that site, and only to a page whose origin the post's author has authorised (a projection the discovery service witnessed). It reaches exactly three operations on the reader's own site, `comment.create`, `follow.create` and `follow.delete`: never a comment's edit, a read, or anything else. It is bound to the origin it was issued to: the reader's site refuses it from any other origin and from a request with no origin, and the legacy widget routes (which answer any origin) refuse a bound token outright. The cross-origin answer allows no credentials, so no session cookie ever travels with it. What it does is the reader's own act on their own site, which they can see and undo there |
+| **Residual risk** | ⚠️ **The origin binding constrains browsers, not the token.** A client outside a browser sets `Origin` to anything, so a display website that keeps its readers' tokens can use them from its own servers: to comment and follow as those readers, for as long as a token lasts (30 days), and nothing more. A reader trusts the website they connect on. A polis.pub page's token (issued to a polis.pub page) works from any polis.pub page, as it always has |
+
+### 7.28 A Follow Planted at Signup
+
+| Aspect | Detail |
+|--------|--------|
+| **Attack** | A page sends a stranger to `polis.pub/?follow=<site>` (as a Follow button does), or forges the signup request itself, so that the site the stranger is about to make follows a site they never chose, signed with their new key |
+| **Mitigation** | polis.pub cannot see a click on another site, and a navigation to `?follow=` looks the same whoever caused it, so the follow is bound to a click on polis.pub instead: the signup step names the site that will be followed, with a way to drop it, and the follow travels only with that page's own signup. The signup and sign-in endpoints take a follow target only from a JSON `POST` whose `Origin` is polis.pub exactly; a cross-origin page cannot send JSON there (no CORS answer), and a form, another site's page or a request with no `Origin` signs up or signs in and follows nothing it named. The return address must pass the widget's return rule, so a signup is not an open redirect. The follow is an ordinary one: the owner sees it in their app and can undo it |
+| **Residual risk** | ⚠️ **The binding constrains browsers.** A client outside a browser can set `Origin`, but it can then only sign up an address it controls (its own site following what it likes) or one it does not, whose owner must confirm, from their own email, an account they never asked for. A page that sends someone to `?follow=` still gets the site named in front of them; they must sign up under that line for the follow to happen |
+
 ---
 
 ## 8. Feature Security Analysis
@@ -703,7 +737,7 @@ it. Exhausting a recipient now takes many addresses. It is visible as `dm.delive
 | **Local binding** | Webapp binds to `127.0.0.1` by default (localhost only) |
 | **Authentication** | No auth for local webapp (trusts local user); API keys for v1 REST API |
 | **API key storage** | Hashed with SHA-256 in `.polis/api-keys.json`, mode `600`. The owner mints keys with the sign-in-only `POST /v1/agents/tokens`, which returns the plaintext once (a `polis_`-prefixed random token) and stores only its hash; a scoped key also records the URL of the grant it presents. A key made by hand has whatever format and permissions its maker chose (see [Section 1](#sha-256-api-key-hashing)) |
-| **CORS** | The v1 API sends no CORS headers, so browsers enforce same-origin. Public content endpoints allow any origin for `GET` |
+| **CORS** | The v1 API sends no CORS headers, so browsers enforce same-origin, except on the three reader operations (comment, follow, unfollow), which answer the caller's origin without credentials for a reader's origin-bound widget token (7.27). Public content endpoints allow any origin for `GET` |
 | **Body limits** | API enforces request body size limits |
 | **Static assets** | Embedded in binary via Go `embed` (no external file serving) |
 | **SPA routing** | `/_/` deep-linking prefix for client-side routes |
@@ -801,7 +835,7 @@ The CLI generates and holds people's signing keys, so a vulnerable dependency or
 
 An owner can connect an AI agent to their site. The agent uses the site's `/v1` API, directly or through tools generated from the API's own description (MCP), and what it writes is signed with the site's key, as the owner's own writes are. What keeps that safe is the **grant**: a signed statement on the owner's site of what one connection may do.
 
-**In brief.** An agent can do, as the owner and marked as itself, only what its grant's scopes cover: read the owner's site and network, publish and edit posts, write and edit comments, bless or turn away comments, follow and unfollow, restyle the site, change the name, avatar and bio, read the rules and tighten them, see that something happened and how the site is running. It can never read or send messages, tag, take a post down, state terms, rotate or download the key, or touch agents, tokens or sign-in. The threats, and where each control is described:
+**In brief.** An agent can do, as the owner and marked as itself, only what its grant's scopes cover: read the owner's site and network, publish and edit posts, write and edit comments, bless or turn away comments, follow and unfollow, restyle the site, change the name, avatar and bio, read the rules and tighten them, see that something happened and how the site is running, and add, test and remove its own webhooks (the `integrations` scope; one it adds goes live only to a website the owner authorised). It can never read or send messages, tag, take a post down, state terms, rotate or download the key, or touch agents, tokens or sign-in. The threats, and where each control is described:
 
 | Threat | Controls | Where |
 |--------|----------|-------|
@@ -935,6 +969,9 @@ Integration with hardware security modules (HSMs) or hardware keys:
 
 | Date | Change |
 |------|--------|
+| 2026-12-05 | The widget no longer makes an account: its inline signups are retired, so no site, key, discovery registration or follow exists before its email is confirmed, and a stranger signs up on polis.pub's front page (7.28) |
+| 2026-12-03 | Added 7.28 (a follow planted at signup): a follow at signup or sign-in is taken only from polis.pub's own page |
+| 2026-11-27 | Added 7.25 (server-side request forgery through a webhook or a check of a display website), 7.26 (forged or replayed webhooks) and 7.27 (a display website misusing its readers' tokens) |
 | 2026-11-24 | Sections 1 and 8.6: a key is made with the sign-in-only `POST /v1/agents/tokens`, not the retired `/api/keys` routes. Section 8.12: the installer verifies the signed checksums too |
 | 2026-11-24 | Sections 7.8, 7.13, 7.24, 8.11 and 8.13: the discovery service's and the site API's rate-limit numbers are stated once, in their API references, and linked from here rather than repeated |
 | 2026-11-24 | Section 8.13: an at-a-glance summary of what an agent can and cannot do, each threat against its controls (cross-referenced with 7.21–7.24 and 8.11), and what the operator can see; agent sign-in is on at `polis.pub` |

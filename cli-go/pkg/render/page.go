@@ -27,6 +27,7 @@ import (
 	"github.com/vdibart/polis-cli/cli-go/pkg/following"
 	"github.com/vdibart/polis-cli/cli-go/pkg/license"
 	"github.com/vdibart/polis-cli/cli-go/pkg/metadata"
+	"github.com/vdibart/polis-cli/cli-go/pkg/postpath"
 	"github.com/vdibart/polis-cli/cli-go/pkg/template"
 	"github.com/vdibart/polis-cli/cli-go/pkg/theme"
 	polisurl "github.com/vdibart/polis-cli/cli-go/pkg/url"
@@ -215,7 +216,7 @@ var BlessedCacheFiller func(site storage.Site, commentURL string) bool
 // Tour: https://github.com/vdibart/polis-cli/blob/main/docs/handbook/foreign-site-widget.md
 // Map:  https://github.com/vdibart/polis-cli/blob/main/AGENTS.md
 // ───────────────────────────────────────────────────────────────────────
-const WidgetVersion = "1.6.2"
+const WidgetVersion = "1.8.0"
 
 // PageConfig holds configuration for page rendering.
 type PageConfig struct {
@@ -253,6 +254,7 @@ type PageRenderer struct {
 	shapeName  string            // "v3" (page) or "v4" (stream); drives RenderAll dispatch
 	replyCache replyContextCache // lazily loaded cache for reply context
 	v5theme    *theme.V5Theme    // the active theme's v5 definition (v5 shape only; nil: the polis default)
+	reads      *renderReads      // set for the length of one whole-site render (render_reads.go)
 }
 
 // RenderStats holds statistics from a render operation.
@@ -326,6 +328,14 @@ func (r *PageRenderer) sourceToMountPath(sourcePath, fileType string) string {
 		sourceDir, mountDir = r.config.PostsSourceDir, r.config.PostsMountDir
 	case "comment":
 		sourceDir, mountDir = r.config.CommentsSourceDir, r.config.CommentsMountDir
+	}
+	// ⭐ A post at a path its author chose has its page AT that path, with no
+	// mount (postpath): content/pub.polis.core/post/writing/x.md is the page
+	// writing/x.md (rendered writing/x.html, addressed /writing/x).
+	if fileType == "post" {
+		if p, custom := postpath.FromSource(sourcePath); custom {
+			return strings.TrimPrefix(p, "/") + ".md"
+		}
 	}
 	if mountDir == "" || sourceDir == "" {
 		return sourcePath // legacy: no separation
@@ -805,6 +815,8 @@ func (r *PageRenderer) RenderTags() (int, error) {
 
 // RenderAll renders all posts and comments, and generates the index.
 func (r *PageRenderer) RenderAll(force bool) (*RenderStats, error) {
+	// One read of the index and the blessing list answers every page.
+	defer r.beginRender()()
 	// stream-shape tenants render through the stream shell: a per-post page with a
 	// focus article + 2-4 sibling excerpts, plus an index.html that focuses
 	// the most-recent post. v3 keeps the legacy per-post/archive/tag pipeline.
@@ -928,15 +940,33 @@ func (r *PageRenderer) RenderAll(force bool) (*RenderStats, error) {
 }
 
 // loadPublicIndex loads posts and comments from public.jsonl.
+//
+// During a whole-site render it is built once and each caller gets its own
+// copy of the lists (a caller may fill in its entries' fields).
 func (r *PageRenderer) loadPublicIndex() ([]template.PostData, []template.CommentData, error) {
-	entries, err := metadata.LoadPublicIndex(r.config.Site)
+	if r.reads == nil {
+		return r.buildPublicIndex()
+	}
+	if !r.reads.indexBuilt {
+		r.reads.indexPosts, r.reads.indexComments, r.reads.indexErr = r.buildPublicIndex()
+		r.reads.indexBuilt = true
+	}
+	if r.reads.indexErr != nil {
+		return nil, nil, r.reads.indexErr
+	}
+	return append([]template.PostData(nil), r.reads.indexPosts...),
+		append([]template.CommentData(nil), r.reads.indexComments...), nil
+}
+
+func (r *PageRenderer) buildPublicIndex() ([]template.PostData, []template.CommentData, error) {
+	entries, err := r.publicIndexEntries()
 	if err != nil {
 		return nil, nil, err
 	}
 
 	// Build a map of post path -> blessed comment count
 	commentCountMap := make(map[string]int)
-	if bc, err := metadata.LoadBlessedComments(r.config.Site); err == nil {
+	if bc, err := r.blessingList(); err == nil && bc != nil {
 		for _, pc := range bc.Comments {
 			commentCountMap[pc.Post] = len(pc.Blessed)
 		}
@@ -956,7 +986,7 @@ func (r *PageRenderer) loadPublicIndex() ([]template.PostData, []template.Commen
 			if count == 0 {
 				// Try flexible matching (handles mount path vs source content path)
 				for k, v := range commentCountMap {
-					if metadata.MatchesPostPath(k, entry.Path) {
+					if metadata.MatchesAnyPostPath(k, entry.Path, entry.Previous) {
 						count = v
 						break
 					}
@@ -1013,7 +1043,7 @@ func (r *PageRenderer) loadPublicIndex() ([]template.PostData, []template.Commen
 // loadBlessedCommentsForPost loads blessed comments for a specific post.
 func (r *PageRenderer) loadBlessedCommentsForPost(postPath string) ([]template.BlessedCommentData, error) {
 	// Load blessed comments for this specific post
-	comments, err := metadata.GetBlessedCommentsForPost(r.config.Site, postPath)
+	comments, err := r.blessedCommentsOf(postPath)
 	if err != nil {
 		return nil, err
 	}

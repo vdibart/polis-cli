@@ -7,6 +7,8 @@ live-grant resolution are in `cli-go/pkg/attestation/grant.go`; Rosie is `cli-go
 `cli-go/pkg/connection/`; the marker is carried by `cli-go/pkg/discovery/client.go` and
 `cli-go/pkg/metadata/blessed.go`, and into posts and comments by `cli-go/pkg/publish` and `cli-go/pkg/comment`.
 
+> **Scope note.** The discovery service is not in the public repository, so the files this page names under `discovery-service/` cannot be opened here. This spec is the public statement of what they implement.
+
 > ⭐ **A user agent is software that works for a user. It acts under the user's own record of what it is
 > to her, and marks every act — inside the signature — with its name and that record's URL.**
 
@@ -129,6 +131,7 @@ An ordinary attestation ([`attestation.md`](attestation.md)) with predicate
 | `basis` | ✅ | `hosting-terms` — the hosting operator issued it under its terms · `user-signed` — a present person switched the agent on. The values are [`custody.md` §12](custody.md)'s |
 | `terms` | — | an https URL |
 | `scopes` | — | for an agent that acts through the site's API (behaviour set `agent/1`): the space-separated scopes it may act in, from the API's vocabulary. A grant with none allows no API act |
+| `replaces` | — | the URL of an earlier grant **on the same site** that this one continues: the owner changed a connection's scopes. Same agent, same provider; the earlier grant is withdrawn once this one stands. Following `replaces` back from any act's marker gives the connection's whole history. A writer refuses a URL that is not the issuer's own |
 
 **Writer rule** (what an implementation must refuse to write; readers accept anything, per
 [`attestation.md`](attestation.md)):
@@ -191,7 +194,8 @@ version. A (user, agent) pair is independent of every other pair.
   While off, no default is written and Rosie acts for nobody; a user's own choice is still saved.
 - **Existing tenants are opted in once**, by the first boot with the switch on. Every later boot finds the
   grants standing.
-- **No prompt at signup.** Settings → Rosie is where a person meets the choice.
+- **No prompt at signup.** The owner's switch is `POST /v1/agents/rosie`; enhance › agents shows whether
+  she is on.
 
 ### 4.2 Self-hosted
 
@@ -404,5 +408,5 @@ An implementation of a Mode A user agent:
 ## See also
 
 [`attestation.md`](attestation.md) · [`custody.md`](custody.md) §12 · [`signing-base.md`](signing-base.md) ·
-[`../concepts/identity.md`](../concepts/identity.md) · Settings → Rosie in the
+[`../concepts/identity.md`](../concepts/identity.md) · Rosie's switch in the
 [user manual](../../webapp/user/user-manual.md)

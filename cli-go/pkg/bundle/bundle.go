@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/vdibart/polis-cli/cli-go/pkg/postpath"
 	"os"
 	"path/filepath"
 	"sort"
@@ -68,7 +69,7 @@ func checkMounts(b *Bundle) error {
 // site. It is never StreamShapeVersion, which every v4 page carries in its
 // controller URL: sharing it would change v4 output whenever v5 moved.
 // Bump it with any change under fixtures/pub.polis.core/shapes/v5/.
-const V5ShapeVersion = "0.3.16"
+const V5ShapeVersion = "0.3.24"
 
 // Bundle represents a bundle.json declaration.
 type Bundle struct {
@@ -561,6 +562,10 @@ func (b *Bundle) GetTheme(name string) (*Theme, error) {
 // "posts/20260302/slug.html" using the post type's mount config.
 // Returns the original path unchanged if no mapping is found.
 func (b *Bundle) SourceToMountPath(path string) string {
+	// ⭐ A post at a path its author chose has its page AT that path, no mount.
+	if p, custom := postpath.FromSource(path); custom {
+		return strings.TrimPrefix(p, "/") + ".md"
+	}
 	for _, ct := range b.Types {
 		if ct.Mount == "" {
 			continue

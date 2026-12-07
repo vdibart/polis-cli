@@ -201,11 +201,11 @@ In an interactive terminal, `polis init` describes Rosie — the helper who appr
 using your own rules — and asks whether to switch her on. **Nothing is pre-selected**: only `yes` (or `y`)
 switches her on; pressing enter leaves her off. Switched on, `init` writes your own record of her
 (`basis: user-signed`) on your site, which needs `POLIS_BASE_URL` set; without it, `init` says to switch her
-on later in the web app. Rosie works only while the web app runs (`polis serve`); a site you only manage
+on later through the site's API. Rosie works only while the web app runs (`polis serve`); a site you only manage
 from the command line has no Rosie. A non-interactive or `--json` run asks nothing and states nothing, so
 `--json` output is unchanged. There is no command to switch her afterwards: the web app's **enhance › Agents**
 shows whether she is on, and the owner switches her with the API's `agent.set_rosie` (`POST /v1/agents/rosie`,
-owner only). ⚠️ `init` itself still says *Settings → Rosie*, a place the v5 owner app does not have.
+owner only), which is what `init` names when it says how to switch her later.
 The bash CLI does not ask ([parity](../implementation-parity.md)).
 
 **Default Avatar:**
@@ -679,8 +679,16 @@ versions.
 List your site in the public directory. Registration makes your site discoverable to other authors and allows you to participate in conversations across the polis network.
 
 ```bash
-polis register
+polis register [--allow-display-website]
 ```
+
+**A display website is not a polis site.** Before registering, both CLIs ask the discovery service whether the
+domain (or its `www.` twin) is the display website of a live projection: a website another polis site has
+authorised to show its content. If it is, register warns, naming that site, because registering it would list the
+same person twice. At a terminal it goes ahead only if you type `yes`; under `--json` or with no terminal it
+refuses unless you pass `--allow-display-website`. If the discovery service cannot answer the check, register says
+so and goes ahead. (The Bash CLI makes the check only when the site is not registered yet, where it registers; the
+Go CLI registers again every time, so it checks every time.)
 
 **Features:**
 - **Idempotent** (Bash CLI) - Running on an already-registered site shows current status
@@ -782,7 +790,7 @@ polis render --no-markers
 2. Converts each post and comment to HTML — with pandoc in the Bash CLI, built in to the Go CLI (which also refreshes the installed shapes and themes first; a shipped file you edited is copied to `.polis/render-backup/<timestamp>/` before it is replaced, and the command says so)
 3. Applies the active shape's templates and the active theme's CSS
 4. Writes each page under the type's public mount (`posts/YYYYMMDD/my-post.html`, `comments/YYYYMMDD/reply.html`)
-5. Writes `styles.css` and `index.html` at the site root (the v5 shape also writes `about.html`, `v5.js` and `sitemap.xml`; the v4 stream shape its scripts and a sitemap)
+5. Writes `styles.css` and `index.html` at the site root (the v5 shape also writes `about.html`, `v5.js` and `sitemap.xml`; the stream shape its scripts and a sitemap)
 6. Skips files whose HTML is newer than the source (unless `--force`)
 
 **Requires (Bash CLI only):** pandoc (install with `apt install pandoc` or `brew install pandoc`)
@@ -1284,10 +1292,13 @@ validate` then verifies it (`identity.key_history_witness`), which dates the rot
 anything your site says about itself. No witness — an unregistered site, or a discovery service that
 issued none — is a weaker claim, never an error.
 
-⚠️ A witness cannot show a rotation that was **left out** of the chain, so `polis validate` still says
-it did not compare your chain against the discovery service's own record. That comparison runs in the
-hosted fleet sweep, and there is no self-hosted equivalent. Saying so is deliberate: a clean report
-that silently skipped it would claim more than it checked.
+⚠️ A witness cannot show a rotation that was **left out** of the chain, so `polis validate` also
+compares your chain with the discovery service's own record of your keys: the service your site's
+witness set names (a site that publishes no witness set names none, and nothing is assumed). It
+passes when both hold the same keys in the same order, and fails, naming the first difference, when a
+key is left out, reordered, or never reached the service. When the service cannot be identified or
+reached, or has no record of your site, the check says which and is not applicable: a clean report
+that silently skipped the comparison would claim more than it checked.
 
 Must be run from a polis site directory. Full format:
 [`docs/signet/spec/key-history.md`](../../signet/spec/key-history.md).
@@ -1849,6 +1860,34 @@ polis validate --json https://alice.example
 ```
 
 The shape of the argument selects the form: a path (or nothing) checks a directory, a URL fetches.
+
+**A display website** (a site of your own that shows a polis site's content, through the polis SDK) is
+not a polis site, so it has no `.well-known/polis`. Pointed at one, `polis validate` looks for its
+`/.well-known/polis-projection` instead (read where it is served, never through a redirect) and checks
+the **display website** family:
+
+- `display.confirmation`: the file parses and names the polis site(s) the website displays;
+- `display.authorised`: each named site's half, a signed projection record naming this website,
+  verified against the site's key (through its key history) and not withdrawn. It is found through the
+  discovery service, or in the site's own index when the service has none. ⭐ This is the check that
+  matters: the confirmation file is unsigned and anyone can publish one, so a file with no such record
+  **fails**. A record whose key could not be fetched is NOT CHECKED;
+- `display.posts`: the site's three newest posts are served at their addresses on the website
+  (redirects that stay on the website are followed), since that is where polis.pub sends readers.
+
+Then each named site is validated as a whole, beneath the website's checks, and one overall line closes
+the run. An address with neither file says it is neither a polis site nor a display website.
+
+**A bare domain and its `www.`** (`danawrites.com` redirecting to `www.danawrites.com`, or the
+reverse): the confirmation file is read where it is served, so an address that redirects is not itself
+a display. `polis validate` follows that **one** redirect to the same domain with or without `www.`,
+checks the website there, and says so: the result is about the address the file is served at, never
+the one you typed, because a projection names one exact origin. A redirect to another domain is not
+followed; the answer names where it leads, to validate that instead.
+
+```bash
+polis validate www.danawrites.com   # the website, then dana.polis.pub
+```
 A URL that addresses one artifact checks just that artifact — two fetches, the artifact and the
 site's `.well-known/polis` for its key, with the key cached per domain so many artifacts on one site
 still cost one key fetch.
@@ -2023,18 +2062,25 @@ polis unpublish --url <discovery-service-url>        # Go CLI: remove one discov
 
 > **Go CLI only.**
 
-Edit your site's identity document, and recover a signed file a newer polis wrote.
+Edit your site's identity document, switch its theme, and recover a signed file a newer polis wrote.
 
 ```bash
 polis site set author-name "Alice Example"
 polis site set avatar --bg '#8766aa' --fg '#ffffff' --pattern rings
 polis site set avatar --clear
+polis site set theme vice
 polis site rewrite-unsigned content/pub.polis.core/follow/following.json
 ```
 
 - `site set author-name` and `site set avatar` change `.well-known/polis` and keep every other member of it
   (avatar flags: `--bg`, `--fg`, `--border`, `--border-w 0-3`, `--pattern none|rings|cross|grid|dots|stripes|diamond|halves`,
   `--pattern-color`, `--clear`).
+- `site set theme <name>` makes another of the site's themes the active one, writes its stylesheet and renders the
+  site with it. It is the same switch the API's `site.set_theme` (`POST /v1/site/theme`) runs, so it refuses what
+  that refuses: a reserved theme (`sols`, `stardust`, `elwood-signal`, `elwood-noise`), a theme the site does not have, and one the site's
+  shape cannot draw. A refusal names the themes that may be chosen. If the render fails the theme stays switched;
+  run `polis render`. With `--json` the envelope's `data` is `{"theme": …, "rendered": true|false}`. There is no command to
+  change the shape.
 - `site rewrite-unsigned <path>` is the escape hatch for a signed file carrying a field this version of polis
   does not recognise. Every command that would rewrite such a file refuses rather than drop the field and re-sign.
   This one rewrites it, drops what it cannot read, and leaves the file **unsigned** — it never signs. See

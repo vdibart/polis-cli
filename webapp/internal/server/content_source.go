@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/vdibart/polis-cli/cli-go/pkg/apidesc"
+	"github.com/vdibart/polis-cli/cli-go/pkg/postpath"
 	"github.com/vdibart/polis-cli/cli-go/pkg/publish"
 	"github.com/vdibart/polis-cli/cli-go/pkg/storage"
 	"github.com/vdibart/polis-cli/webapp/internal/api"
@@ -21,7 +22,9 @@ import (
 //
 // ⛔ Only a published source is read: content/pub.polis.core/<type>/<date>/<name>.md,
 // one level, by the exact pattern, so no draft, pending or private file can be
-// named, and the store's key check refuses anything that escapes the site.
+// named, and the store's key check refuses anything that escapes the site. A
+// post may also live at its author's path (postpath.IsPostSource checks it
+// with the same rules publish wrote it by).
 
 var sourcePattern = map[string]*regexp.Regexp{
 	"post":    regexp.MustCompile(`^content/pub\.polis\.core/post/[0-9]{8}/[A-Za-z0-9][A-Za-z0-9._-]*\.md$`),
@@ -82,7 +85,7 @@ func (s *Server) handlePostBody(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSource(w http.ResponseWriter, r *http.Request, kind string) {
 	path := strings.TrimPrefix(strings.TrimSpace(r.URL.Query().Get("path")), "/")
-	if !sourcePattern[kind].MatchString(path) {
+	if !sourcePattern[kind].MatchString(path) && !(kind == "post" && postpath.IsPostSource(path)) {
 		writeJSONError(w, http.StatusBadRequest, "path must be one of this site's published "+kind+"s, e.g. content/pub.polis.core/"+kind+"/20261113/hello.md")
 		return
 	}

@@ -17,9 +17,16 @@ import (
 
 // VersionEntry represents a version in the history file.
 type VersionEntry struct {
-	Hash        string
-	Timestamp   string
-	Parent      string
+	Hash      string
+	Timestamp string
+	Parent    string
+	// Path is the post's custom path at this version ("" for the system
+	// default): a post that moves keeps every address it has had.
+	Path string
+	// MovedFrom is the source this version moved the post from ("" when it
+	// did not move): the durable record a rebuilt index reads its earlier
+	// paths from.
+	MovedFrom   string
 	FullContent string // Only for base version
 	Diff        string // Only for non-base versions
 }
@@ -95,6 +102,14 @@ func ParseHistoryFile(path string) (*HistoryFile, error) {
 		if currentVersion != nil {
 			if strings.HasPrefix(line, "TIMESTAMP=") {
 				currentVersion.Timestamp = strings.TrimPrefix(line, "TIMESTAMP=")
+				continue
+			}
+			if strings.HasPrefix(line, "PATH=") && !inDiff && !inFullContent {
+				currentVersion.Path = strings.TrimPrefix(line, "PATH=")
+				continue
+			}
+			if strings.HasPrefix(line, "MOVED_FROM=") && !inDiff && !inFullContent {
+				currentVersion.MovedFrom = strings.TrimPrefix(line, "MOVED_FROM=")
 				continue
 			}
 			if strings.HasPrefix(line, "PARENT=") {
@@ -484,6 +499,28 @@ func VersionsKey(canonicalKey, versionsDir string) string {
 // directory sits in content, not under .polis. On a filesystem the write lands
 // in place, as it did when it was addressed by path.
 func InitializeHistory(site storage.Site, versionsKey, canonicalPath, body, hash, timestamp string) error {
+	return InitializeHistoryAt(site, versionsKey, canonicalPath, body, hash, timestamp, "")
+}
+
+// pathLine is a version entry's PATH line, "" for the system default. Readers
+// match lines by prefix, so one that does not know PATH= skips it.
+func pathLine(p string) string {
+	if p == "" {
+		return ""
+	}
+	return "PATH=" + p + "\n"
+}
+
+func movedLine(from string) string {
+	if from == "" {
+		return ""
+	}
+	return "MOVED_FROM=" + from + "\n"
+}
+
+// InitializeHistoryAt is InitializeHistory for a post with a custom path,
+// recorded on the base version.
+func InitializeHistoryAt(site storage.Site, versionsKey, canonicalPath, body, hash, timestamp, postPath string) error {
 	if !site.Valid() {
 		return fmt.Errorf("initialize version history: site handle is not usable")
 	}
@@ -494,10 +531,10 @@ func InitializeHistory(site storage.Site, versionsKey, canonicalPath, body, hash
 [VERSION sha256:%s]
 TIMESTAMP=%s
 PARENT=none
-FULL_CONTENT_START
+%sFULL_CONTENT_START
 %sFULL_CONTENT_END
 
-`, canonicalPath, hash, hash, timestamp, body)
+`, canonicalPath, hash, hash, timestamp, pathLine(postPath), body)
 
 	return site.Store().Put(context.Background(), versionsKey, []byte(content))
 }
@@ -509,6 +546,13 @@ FULL_CONTENT_START
 // the prior content to be reconstructable should InitializeHistory with the old
 // content first (see comment republish lazy-init).
 func AppendHistory(site storage.Site, versionsKey, canonicalPath, previousHash, newHash, timestamp, oldBody, newBody string) error {
+	return AppendHistoryAt(site, versionsKey, canonicalPath, previousHash, newHash, timestamp, oldBody, newBody, "", "")
+}
+
+// AppendHistoryAt is AppendHistory for a post with a custom path, recorded on
+// the new version.
+// movedFrom is the source the post moved from at this version ("" if none).
+func AppendHistoryAt(site storage.Site, versionsKey, canonicalPath, previousHash, newHash, timestamp, oldBody, newBody, postPath, movedFrom string) error {
 	if !site.Valid() {
 		return fmt.Errorf("append version history: site handle is not usable")
 	}
@@ -546,10 +590,10 @@ func AppendHistory(site storage.Site, versionsKey, canonicalPath, previousHash, 
 	entry := fmt.Sprintf(`[VERSION sha256:%s]
 TIMESTAMP=%s
 PARENT=sha256:%s
-DIFF_START
+%sDIFF_START
 %sDIFF_END
 
-`, newHash, timestamp, previousHash, diffContent)
+`, newHash, timestamp, previousHash, pathLine(postPath)+movedLine(movedFrom), diffContent)
 
 	// ⭐ A version entry is appended to the side-car. The comment that stood
 	// here argued against read-modify-write because it would turn "the kernel
@@ -643,4 +687,56 @@ func computeUnifiedDiff(oldContent, newContent string) (string, error) {
 	}
 
 	return string(output), nil
+}
+
+// MoveHistory moves a post's version history with the post (its path
+// changed): the side-car is written at its new key, naming its new canonical
+// file, and the old side-car removed. Absent history is not an error.
+func MoveHistory(site storage.Site, oldVersionsKey, newVersionsKey, newCanonical string) error {
+	if !site.Valid() {
+		return fmt.Errorf("move version history: site handle is not usable")
+	}
+	st := site.Store()
+	ctx := context.Background()
+	data, err := st.Get(ctx, oldVersionsKey)
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(string(data), "\n")
+	for i, l := range lines {
+		if strings.HasPrefix(l, "# CANONICAL_FILE=") {
+			lines[i] = "# CANONICAL_FILE=" + newCanonical
+			break
+		}
+	}
+	if err := st.Put(ctx, newVersionsKey, []byte(strings.Join(lines, "\n")), storage.WithMode(0644)); err != nil {
+		return err
+	}
+	return st.Delete(ctx, oldVersionsKey, storage.IgnoreMissing())
+}
+
+// MovedFrom is every source the post at canonicalKey moved from, oldest
+// first, read from its version history: what a rebuilt index lists as its
+// earlier paths. Nil when it never moved or has no history.
+func MovedFrom(site storage.Site, canonicalKey string) []string {
+	data, err := site.Store().Get(context.Background(), VersionsKey(canonicalKey, ".versions"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	inBody := false
+	for _, line := range strings.Split(string(data), "\n") {
+		switch {
+		case line == "DIFF_START" || line == "FULL_CONTENT_START":
+			inBody = true
+		case line == "DIFF_END" || line == "FULL_CONTENT_END":
+			inBody = false
+		case !inBody && strings.HasPrefix(line, "MOVED_FROM="):
+			out = append(out, strings.TrimPrefix(line, "MOVED_FROM="))
+		}
+	}
+	return out
 }

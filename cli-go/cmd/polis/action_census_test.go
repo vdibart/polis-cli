@@ -38,6 +38,8 @@ var actionFunctions = map[string][]string{
 	"cli-go/pkg/following": {"FollowWithBlessing", "UnfollowWithDenial", "FollowWithBlessingMarked", "UnfollowWithDenialMarked"},
 	"cli-go/pkg/dm":        {"NewSender", "NewSenderWithHTTP"},
 	"cli-go/pkg/tag":       {"ApplyTag", "RemoveTarget", "DeleteTag"},
+	// The owner's theme switch (site.set_theme, polis site set theme).
+	"cli-go/pkg/theme": {"SetActiveTheme"},
 }
 
 // actionLayer is where the calls belong.

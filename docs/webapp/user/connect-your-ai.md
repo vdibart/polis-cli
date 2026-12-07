@@ -77,7 +77,8 @@ for reading and changing your site. You decide what those tools may do.
 acted, and what it may do. **Disconnect** ends it. The grant is withdrawn first, so the connection is over on
 the record, and then its tokens stop working. Its next request is refused.
 
-To change what a connection may do, disconnect it and connect again, ticking what you want this time.
+To change what a connection may do, press **Change** beside it, tick what it may do now, and **Save**. It
+stays connected: its next request works within what you ticked.
 
 ## What an agent can never do
 
@@ -133,7 +134,9 @@ the ones your connection may carry out.
    (`site_policy_tighten`), and can remove that rule again later (`site_policy_release`). Needs: tighten your
    rules.
 9. **"Is my site healthy?"** It checks whether your site is listed and its last publish went through
-   (`site_status`), and whether its files are in order (`site_validate`). Needs: see how your site is running.
+   (`site_status`), and whether its files are in order (`site_validate`): the same checks `polis validate`
+   runs in your site's directory, each with what it checks and why it matters, so it can explain what it
+   finds. Needs: see how your site is running.
 10. **"Every morning, tell me if discover.polis.pub has posted anything about gardening."** This one extends
     polis: there is no "watch" in polis, but an app that can run a task on a schedule (Claude Code can) builds
     one from polis's parts. Each time, it reads discover.polis.pub's newest posts (`query_pql`, *all posts

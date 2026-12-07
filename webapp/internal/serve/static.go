@@ -13,6 +13,8 @@ package serve
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io/fs"
 	"net/http"
 	"path"
@@ -91,6 +93,43 @@ func allowsCrossOrigin(clean string) bool {
 		strings.HasPrefix(clean, "posts/") ||
 		strings.HasPrefix(clean, "comments/") ||
 		crossOriginRootFiles[clean]
+}
+
+// writeValidated writes data with an ETag computed from the exact bytes being
+// served, and answers 304 Not Modified when the request's If-None-Match already
+// names them. A projection that revalidates a site's files often (a display
+// site's server re-reading posts and the index) then pays for a body only when
+// the file changed. The tag is the bytes' hash, so it can never claim a match
+// the content does not have, and it is the same on every host serving the same
+// file. ⚠️ A personalised response (private, no-store) carries no tag: it is
+// never meant to be revalidated, and its bytes are one visitor's.
+func writeValidated(w http.ResponseWriter, r *http.Request, data []byte) {
+	if w.Header().Get("Cache-Control") != "private, no-store" {
+		sum := sha256.Sum256(data)
+		tag := `"` + hex.EncodeToString(sum[:16]) + `"`
+		w.Header().Set("ETag", tag)
+		if etagMatches(r.Header.Get("If-None-Match"), tag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	_, _ = w.Write(data) //nolint:gosec // G705: serving the site's own files is this handler's job; tenant pages carry the tenant CSP, and no tenant can write a script type
+}
+
+// etagMatches is If-None-Match's weak comparison (RFC 9110 §13.1.2): "*", or
+// any listed tag equal to ours once a W/ prefix is set aside (an intermediary
+// that compresses the body, Cloudflare among them, weakens a strong tag).
+func etagMatches(header, tag string) bool {
+	if header == "" {
+		return false
+	}
+	for _, t := range strings.Split(header, ",") {
+		t = strings.TrimPrefix(strings.TrimSpace(t), "W/")
+		if t == "*" || t == tag {
+			return true
+		}
+	}
+	return false
 }
 
 func setCrossOrigin(w http.ResponseWriter, clean string) {
@@ -260,6 +299,17 @@ func ServeTenantPublicGated(
 		return
 	}
 
+	// ⭐ An address a post moved away from (its author changed its path) leads
+	// to where it is now: ONE permanent redirect, page to page, source to
+	// source, on the site itself.
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		if target := movedTarget(storage, handle, clean); target != "" {
+			w.Header().Set("Cache-Control", "public, max-age=300")
+			http.Redirect(w, r, target, http.StatusPermanentRedirect) //nolint:gosec // G710: the target is a same-site path built from the site's own index (postpath.PageAddress or a post source key)
+			return
+		}
+	}
+
 	// Content source path redirect: .html requests on content/ paths get
 	// 301'd to the current mount path. .md requests fall through to serve
 	// raw markdown.
@@ -305,7 +355,7 @@ func ServeTenantPublicGated(
 		w.Header().Set("Content-Type", ctype)
 		w.Header().Set("Cache-Control", "no-cache")
 		setCrossOrigin(w, clean)
-		_, _ = w.Write(data) //nolint:gosec // G705: serving the site's own files is this handler's job; tenant pages carry the tenant CSP, and no tenant can write a script type
+		writeValidated(w, r, data)
 		return
 	}
 
@@ -340,8 +390,9 @@ func ServeTenantPublicGated(
 					return
 				}
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-cache")
 				setCrossOrigin(w, clean)
-				_, _ = w.Write(data) //nolint:gosec // G705: application/json; serving the site's own files is this handler's job
+				writeValidated(w, r, data)
 				return
 			}
 		}
@@ -430,5 +481,5 @@ func ServeTenantPublicGated(
 		data = postProcess(data, r)
 	}
 
-	_, _ = w.Write(data) //nolint:gosec // G705: serving the site's own files is this handler's job; tenant pages carry the tenant CSP, and no tenant can write a script type
+	writeValidated(w, r, data)
 }

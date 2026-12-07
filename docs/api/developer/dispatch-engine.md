@@ -127,7 +127,7 @@ Thin HTTP layer that translates REST conventions into `ActionRequest` objects:
 
 - `router.go` — Route registration, path parsing, auth enforcement (Bearer keys and the DM signed-request actions)
 - `handlers.go` — HTTP → Dispatch → JSON adapters, error mapping
-- `middleware.go` — body size limit, and a CORS hook that is currently a no-op (no CORS headers are sent)
+- `middleware.go` — body size limit, and the CORS hook: no headers, except on the three reader operations (comment, follow, unfollow), which answer the caller's origin, never with credentials
 
 ### Route → Action Mapping
 

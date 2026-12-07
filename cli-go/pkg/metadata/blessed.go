@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vdibart/polis-cli/cli-go/pkg/postpath"
 	"io/fs"
 	"os"
 	"strings"
@@ -481,13 +482,26 @@ func GetBlessedCommentsForPost(site storage.Site, postPath string) ([]BlessedCom
 		return nil, err
 	}
 
+	return BlessedCommentsFor(bc, postPath, previousPathsOf(site, postPath)), nil
+}
+
+// BlessedCommentsFor is GetBlessedCommentsForPost over a blessing list the
+// caller already holds, for a post whose earlier sources (its index entry's
+// Previous) the caller already knows. The matching is the same.
+//
+// ⭐ This is what a whole-site render uses: it reads the list and the index
+// once and asks per post. GetBlessedCommentsForPost reads both files on every
+// call, which is fine for one post and quadratic across a site of thousands.
+func BlessedCommentsFor(bc *BlessedComments, postPath string, previous []string) []BlessedComment {
+	if bc == nil {
+		return []BlessedComment{}
+	}
 	for _, pc := range bc.Comments {
-		if MatchesPostPath(pc.Post, postPath) {
-			return pc.Blessed, nil
+		if MatchesAnyPostPath(pc.Post, postPath, previous) {
+			return pc.Blessed
 		}
 	}
-
-	return []BlessedComment{}, nil
+	return []BlessedComment{}
 }
 
 // MatchesPostPath checks if two post paths refer to the same post.
@@ -496,6 +510,13 @@ func GetBlessedCommentsForPost(site storage.Site, postPath string) ([]BlessedCom
 func MatchesPostPath(stored, query string) bool {
 	if stored == query {
 		return true
+	}
+	// ⭐ Both name the same signed source, whichever address form each is in
+	// (the source, a legacy page-derived .md under /posts, a custom path's page).
+	if ks, ok := postpath.SourceKeyOf(stored); ok {
+		if kq, ok := postpath.SourceKeyOf(query); ok && ks == kq {
+			return true
+		}
 	}
 
 	// Try .md <-> .html swap
@@ -528,4 +549,33 @@ func MatchesPostPath(stored, query string) bool {
 	storedRelBase := strings.TrimSuffix(strings.TrimSuffix(storedRel, ".md"), ".html")
 	queryRelBase := strings.TrimSuffix(strings.TrimSuffix(queryRel, ".md"), ".html")
 	return storedRelBase == queryRelBase
+}
+
+// MatchesAnyPostPath is MatchesPostPath against a post's current source and
+// every source it moved from: a comment made against an earlier address
+// belongs to the post.
+func MatchesAnyPostPath(stored, current string, previous []string) bool {
+	if MatchesPostPath(stored, current) {
+		return true
+	}
+	for _, p := range previous {
+		if MatchesPostPath(stored, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// previousPathsOf is a post's earlier source paths, from the site's index.
+func previousPathsOf(site storage.Site, postPath string) []string {
+	entries, err := LoadPublicIndex(site)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		if e.Path == postPath {
+			return e.Previous
+		}
+	}
+	return nil
 }

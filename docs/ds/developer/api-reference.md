@@ -855,9 +855,17 @@ Rate limit: IP 1200/hr
 - `source` (optional, filter by source domain)
 - `involved` (optional, filter by domain as either target OR source — mutually exclusive with `target` and `source`, returns 400 if combined)
 - `created_after` (optional, ISO 8601 — only events created at or after this time)
+- `order` (optional, `oldest` (default) or `newest`)
+- `before` (optional, cursor; only with `order=newest`, 400 otherwise)
 - `limit` (default 1000, max 1000)
 
 `source` matches the event's `actor`; `target` matches `payload.target_domain`. All filters combine with AND.
+
+**Oldest first (the default)** reads forward from `since`, and `cursor` is the last event's id: the next
+page is `since=<cursor>`. This is the order a site's sync relies on. **`order=newest`** reads the latest
+events first, backwards: `cursor` is the last (oldest) event's id on the page, and the next page is
+`order=newest&before=<cursor>`. It is for showing what happened most recently, such as the latest follows
+or sites that joined across polis, where reading the whole stream forward would mean starting months ago.
 
 **Headers (optional):** `X-Polis-Domain`, `X-Polis-Timestamp`, `X-Polis-Signature`
 

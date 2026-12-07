@@ -83,23 +83,24 @@ test('items the sentence says are the owner\'s are drawn as the owner\'s, with o
     assert.deepStrictEqual(p.first.tools, ['edit']);
 });
 
-test('someone else\'s item: new dot, handle, verb, the time at the right, and reply (1.5)', () => {
+test('someone else\'s item: new dot, handle, verb, the time at the right; its comment count adds a comment (1.5)', () => {
     const p = card.parts({ type: 'post', title: 'Theirs', url: 'https://bob.example/posts/20261117/b.html', published: '2026-11-17T10:00:00Z', author_domain: 'bob.example', new: true }, ctx);
     assert.strictEqual(p.mine, false);
     assert.strictEqual(p.first.newDot, true);
     assert.strictEqual(p.first.handle, 'bob.example');
     assert.strictEqual(p.first.time, '2h');
     assert.ok(!p.first.timeLeads);
-    assert.deepStrictEqual(p.footer.map((f) => f.k), ['comments', 'sp', 'copy', 'out', 'reply']);
+    assert.deepStrictEqual(p.footer.map((f) => f.k), ['comments', 'sp', 'copy', 'out']);
+    assert.strictEqual(p.footer[0].add, true, 'the count is how a reply begins: no reply link of its own');
     const c = card.parts({ type: 'comment', url: 'https://bob.example/comments/x.html', published: '2026-11-16T10:00:00Z', author_domain: 'bob.example' }, ctx);
     assert.strictEqual(c.first.verb, 'commented on');
     assert.strictEqual(c.first.time, 'yesterday');
 });
 
 test('an event has a verb and its line, and no footer (1.5)', () => {
-    const p = card.parts({ type: 'event', event: 'new-follower', actor: 'ridenhour.polis.pub', message: 'ridenhour.polis.pub started following you', link: 'https://ridenhour.polis.pub', published: '2026-03-09T00:00:37Z' }, ctx);
+    const p = card.parts({ type: 'event', event: 'new-follower', actor: 'dana.polis.pub', message: 'dana.polis.pub started following you', link: 'https://dana.polis.pub', published: '2026-03-09T00:00:37Z' }, ctx);
     assert.strictEqual(p.kind, 'event');
-    assert.strictEqual(p.first.handle, 'ridenhour.polis.pub');
+    assert.strictEqual(p.first.handle, 'dana.polis.pub');
     assert.strictEqual(p.first.verb, 'followed you');
     assert.strictEqual(p.first.time, '9 Mar');
     assert.deepStrictEqual(p.footer, []);
@@ -145,21 +146,33 @@ test('a click opens a card; on an open card the first row, the pinned row or the
     assert.strictEqual(card.clickFolds(at('.thread'), false), null);
 });
 
-test('the footer: counts at the left; copy (with the item\'s address), the link out and reply at the right', () => {
+test('the footer: counts at the left; copy (with the item\'s address) and the link out at the right, no reply link', () => {
     const p = card.parts({ type: 'post', title: 'Theirs', url: 'https://bob.example/posts/20261117/b.html', published: '2026-11-17T10:00:00Z', author_domain: 'bob.example', comment_count: 2 }, ctx);
     const h = card.html(p);
-    const foot = h.slice(h.indexOf('class="ifoot"'));
+    const foot = h.slice(h.indexOf('class="ifoot"'), h.indexOf('class="thread"'));
     const at = (re) => foot.search(re);
-    assert.ok(at(/cm-n/) < at(/class="sp"/) && at(/class="sp"/) < at(/class="copy"/) && at(/class="copy"/) < at(/class="out"/) && at(/class="out"/) < at(/class="link reply"/), foot);
+    assert.ok(at(/cm-n/) < at(/class="sp"/) && at(/class="sp"/) < at(/class="copy"/) && at(/class="copy"/) < at(/class="out"/), foot);
+    assert.doesNotMatch(foot, /reply/);
     assert.match(foot, /class="copy"[^>]*data-url="https:\/\/bob\.example\/posts\/20261117\/b\.html"/);
+    // v4's add-comment cue: the bubble with a + over the rest icon, shown on the count's rollover (frame.css).
+    assert.match(foot, /class="n cm-n add"[^>]*title="Add a comment"/);
+    assert.match(foot, /<svg class="add"[^>]*>.*M12 7\.4v5\.2M9\.4 10h5\.2/);
 });
 
-test('"show less" sits above the rule, outside the footer; the pinned row has no link out', () => {
+test('the owner\'s own post: its count only shows the comments (no + cue)', () => {
+    const h = card.html(card.parts({ type: 'post', title: 'Mine', url: '/posts/20260828/a.html', published: '2026-08-28T16:20:07Z', author_domain: 'me.example', comment_count: 1 }, ctx));
+    assert.match(h, /class="n cm-n"/);
+    assert.doesNotMatch(h, /cm-n add|class="add"/);
+});
+
+test('"show less" sits above the rule, outside the footer; the pinned row carries copy and the link out', () => {
     const h = card.html(card.parts({ type: 'post', title: 'Mine', url: '/posts/20260828/a.html', published: '2026-08-28T16:20:07Z', author_domain: 'me.example', comment_count: 1 }, ctx));
     assert.ok(h.indexOf('class="fold"') < h.indexOf('class="ifoot"'), 'fold before the footer');
     assert.doesNotMatch(h.slice(h.indexOf('class="ifoot"')), /class="fold"/);
     const stick = h.slice(h.indexOf('class="stick"'), h.indexOf('class="hd"'));
-    assert.doesNotMatch(stick, /class="out"/);
+    // At its top right, after edit, out of the tab order (the row is aria-hidden; the card's own are not).
+    assert.match(stick, /class="stools"><button class="link edit"[^>]*>edit<\/button><button class="copy"[^>]*data-url="https:\/\/me\.example\/posts\/20260828\/a\.html"[^>]*tabindex="-1"/);
+    assert.match(stick, /<a tabindex="-1" class="out"/);
     assert.doesNotMatch(h, /hide comments/);
 });
 
@@ -194,4 +207,81 @@ test('another site\'s post can always be opened, and opening it reads the whole 
     await new Promise((r) => setImmediate(r));
     assert.strictEqual(ex2.innerHTML, '<p>Short…</p>');
     assert.strictEqual(c2.dataset.whole, 'fetch');
+});
+
+// ⭐ A site with a confirmed display website is shown by it (the server's
+// author_display), its post opened at its address there, its polis site one
+// quiet click away; the mark and Follow keep the polis domain. An origin that
+// is not a plain https origin is never used.
+test('a site with a display website is shown by it, its polis site still reachable', () => {
+  const ctx = { me: 'me.example', now: Date.parse('2026-11-30T12:00:00Z') };
+  const item = { type: 'post', title: 'Boogie', published: '2026-11-29T12:00:00Z', author_domain: 'dana.polis.pub',
+    url: 'https://dana.polis.pub/writing/boogie-woogier', author_display: 'https://www.danawrites.com',
+    display_url: 'https://www.danawrites.com/writing/boogie-woogier', excerpt: 'x' };
+  const p = card.parts(item, ctx);
+  assert.strictEqual(p.first.handle, 'www.danawrites.com');
+  assert.strictEqual(p.who, 'https://www.danawrites.com');
+  assert.strictEqual(p.first.polisSite, 'dana.polis.pub');
+  assert.strictEqual(p.out, 'https://www.danawrites.com/writing/boogie-woogier');
+  assert.strictEqual(p.mark.who, 'dana.polis.pub');
+  const h = card.html(p);
+  assert.match(h, /<a class="hp" href="https:\/\/dana\.polis\.pub"/);
+  assert.match(h, />www\.danawrites\.com<\/a>/);
+
+  // A comment on a projected post names the post's website.
+  const c = card.parts({ type: 'comment', published: '2026-11-29T12:00:00Z', author_domain: 'bob.polis.pub', url: 'https://bob.polis.pub/comments/1/c.html',
+    target_url: 'https://dana.polis.pub/content/pub.polis.core/post/writing/boogie-woogier.md', target_post_title: 'Boogie',
+    target_display: 'https://www.danawrites.com', target_display_url: 'https://www.danawrites.com/writing/boogie-woogier' }, ctx);
+  assert.strictEqual(c.lead.site, 'www.danawrites.com');
+  assert.strictEqual(c.lead.url, 'https://www.danawrites.com/writing/boogie-woogier');
+
+  // A person.
+  const per = card.parts({ type: 'profile', author_domain: 'dana.polis.pub', author_display: 'https://www.danawrites.com',
+    recent_post: { title: 'B', url: 'https://dana.polis.pub/posts/1/b.html', display_url: 'https://www.danawrites.com/posts/1/b.html' } }, ctx);
+  assert.strictEqual(per.first.handle, 'www.danawrites.com');
+  assert.strictEqual(per.lead.url, 'https://www.danawrites.com/posts/1/b.html');
+  assert.deepStrictEqual(per.cta, { follow: 'dana.polis.pub' });
+
+  // Withdrawn (no author_display), or anything but a plain https origin: the polis domain.
+  for (const bad of [undefined, 'javascript:alert(1)', 'https://x.example/path', 'http://www.danawrites.com']) {
+    const q = card.parts(Object.assign({}, item, { author_display: bad }), ctx);
+    assert.strictEqual(q.first.handle, 'dana.polis.pub', String(bad));
+    assert.strictEqual(q.out, item.url, String(bad));
+    assert.strictEqual(q.first.polisSite, undefined, String(bad));
+  }
+  // A display_url off the display website is never followed.
+  assert.strictEqual(card.parts(Object.assign({}, item, { display_url: 'https://evil.example/x' }), ctx).out, item.url);
+});
+
+// ⛔ The body and the comments are separate (Vincent, 2026-12-01): replying
+// never opens the body (no "show less" appears), folding the body never closes
+// the comments, and an open body never shows the thread.
+test('the body\'s show more / show less and the comments never move each other', () => {
+    const v5 = path.join(__dirname, 'www', 'v5');
+    const css = fs.readFileSync(path.join(v5, 'frame.css'), 'utf8');
+    assert.doesNotMatch(css, /\.item\.open \.thread/, 'an open body must not open the thread');
+    const cardJS = fs.readFileSync(path.join(v5, 'card.js'), 'utf8');
+    const fold = cardJS.slice(cardJS.indexOf('function fold('), cardJS.indexOf('function backToTop('));
+    assert.doesNotMatch(fold, /'talk'/, 'folding the body must leave the comments as they are');
+    const gather = fs.readFileSync(path.join(v5, 'gather.js'), 'utf8');
+    const reply = gather.slice(gather.indexOf('function openReply('), gather.indexOf('// ── managing my network'));
+    assert.doesNotMatch(reply, /Card\.open\(/, 'a reply must not open the body');
+});
+
+test('a short post from the network shows in full without a fade; an excerpt the server cut short fades', () => {
+    assert.strictEqual(card.bodyFits('fetch', 'Two short lines.', 58, 115), true, 'a whole short post that fits does not fade');
+    assert.strictEqual(card.bodyFits('fetch', 'A long post cut at two hundred characters…', 58, 115), false, 'a cut excerpt fades however short it shows');
+    assert.strictEqual(card.bodyFits(undefined, 'The owner’s own words…', 58, 115), true, 'the owner\u2019s whole body ending in an ellipsis is just words');
+    assert.strictEqual(card.bodyFits(undefined, 'x', 300, 115), false, 'a body taller than its lines fades');
+});
+
+test('another site\'s time is marked relative, so a page left open keeps it true; the owner\'s date is not', () => {
+    const theirs = card.html(card.parts({ type: 'post', title: 'T', url: 'https://them.example/posts/a.html', published: '2026-11-17T11:59:30Z', author_domain: 'them.example' }, { me: 'me.example', now: '2026-11-17T12:00:00Z' }));
+    assert.match(theirs, /<time class="hdt" datetime="2026-11-17T11:59:30Z" data-rel="">just now<\/time>/);
+    const mine = card.html(card.parts({ type: 'post', title: 'M', url: '/posts/a.html', published: '2026-11-17T11:59:30Z', author_domain: 'me.example' }, { me: 'me.example' }));
+    assert.doesNotMatch(mine, /data-rel/);
+    // tick rewrites each marked time against now.
+    const t = { textContent: 'just now', getAttribute: () => '2026-11-17T11:59:30Z' };
+    card.tick({ querySelectorAll: () => [t] }, '2026-11-17T12:10:00Z');
+    assert.strictEqual(t.textContent, '10m');
 });

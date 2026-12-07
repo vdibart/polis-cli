@@ -6,14 +6,14 @@
 
 ## The observation
 
-Connect an agent to your site (mint a personal token in Settings and hand it to `polis mcp`, or on polis.pub let the agent sign in) and ask it to publish a post. Open the post's markdown. Two lines you never wrote sit in its frontmatter:
+Connect an agent to your site (make a token in enhance › Agents and hand it to `polis mcp`, or on polis.pub let the agent sign in) and ask it to publish a post. Open the post's markdown. Two lines you never wrote sit in its frontmatter:
 
 ```yaml
 agent: Claude Desktop
 grant: https://alice.polis.pub/content/pub.polis.core/attestation/9f2c….json
 ```
 
-Change one character of either and the post stops verifying. Now switch the connection off in Settings and ask the agent to publish again: it is refused before anything is written.
+Change one character of either and the post stops verifying. Now disconnect it in enhance › Agents and ask the agent to publish again: it is refused before anything is written.
 
 How does a post learn which agent wrote it, and how does the site know the agent may?
 
@@ -43,6 +43,9 @@ Every `/v1` request with a bearer token goes through `lookupToken`. A personal t
 ```go
 func (h *handlers) lookupToken(site storage.Site, r *http.Request, token string) (ops.APIKey, bool) {
 	if key, ok := ops.LookupAPIKey(site, token); ok {
+		if !key.UsableAt(via(r.Context())) {
+			return ops.APIKey{}, false
+		}
 		return key, true
 	}
 	if h.host != nil && h.host.Tokens != nil {
@@ -50,6 +53,7 @@ func (h *handlers) lookupToken(site storage.Site, r *http.Request, token string)
 			return ops.APIKey{ID: g.ID, Name: g.ID, Scopes: append([]string(nil), g.Scopes...), Grant: g.GrantURL}, true
 		}
 	}
+	// … a reader's token (the widget's), for three operations only
 	return ops.APIKey{}, false
 }
 ```
@@ -97,7 +101,8 @@ markerYAML, err := marker.FrontmatterYAML()
 if err != nil {
 	return nil, err
 }
-licenseYAML += markerYAML
+// ⛔ So does the post's path: inside the signature, one string in both.
+licenseYAML += markerYAML + postpath.Line(postPath)
 ```
 
 The publish path writes frontmatter twice (once to sign, once with the signature), so anything that must be inside the signature has to come from one shared string. `FrontmatterYAML` ([`cli-go/pkg/discovery/client.go`](https://github.com/vdibart/polis-cli/blob/main/cli-go/pkg/discovery/client.go)) refuses an agent name that would not survive as YAML, and a grant that is not a plain https URL, rather than escaping them. Comments do the same in [`cli-go/pkg/comment`](https://github.com/vdibart/polis-cli/blob/main/cli-go/pkg/comment/comment.go); blessing decisions carry the marker in their signed request.
@@ -107,11 +112,12 @@ The publish path writes frontmatter twice (once to sign, once with the signature
 [`cli-go/pkg/connection`](https://github.com/vdibart/polis-cli/blob/main/cli-go/pkg/connection/connection.go) owns it:
 
 - `Issue` writes the grant when the owner mints a personal token or approves a sign-in. It refuses `full` and `tag` (tagging stays with the owner) and a name that is not safe to sign. `follow` is granted: the agent's entry in the signed follow list carries the marker (`following.FollowingFile.AddMarked`, called through `ops.Follow` with the request's grant).
-- `Withdraw` issues the withdrawal and registers it with the discovery service. Switching a connection off in Settings calls it **first**, so the connection is ended on the record before any token is revoked.
+- `Withdraw` issues the withdrawal and registers it with the discovery service. Disconnecting a connection (enhance › Agents › Disconnect) calls it **first**, so the connection is ended on the record before any token is revoked.
+- `Change` gives a live connection new scopes while it stays connected (enhance › Agents › Change, the owner-only `agent.change`). A grant is append-only, so a change is a **new** grant for the same agent naming the one it `replaces`, then every credential is moved to it, then the old grant is withdrawn: in that order, so the connection is never without a live grant, and if moving fails the new grant is withdrawn and the old one stands. A personal token's record is rewritten to the new grant; a signed-in agent's tokens are not: the sign-in server records that the old grant continues as the new one, each use follows that link, and switching the connection off revokes its whole history. ⭐ A signed-in agent's permissions are its **grant's** scopes, read on every request, never the scopes its OAuth token was first issued with, so a widened or narrowed connection behaves accordingly from its next request.
 
 ## On polis.pub: signing in instead of pasting a token
 
-The hosted service and its sign-in server are not in the public repository, so this part is described rather than linked.
+> **Scope note.** polis.pub's hosted service and its sign-in server are not in the public repository, so the files this part names under `webapp/internal/agentauth/` and `webapp/internal/hosted/` cannot be opened here; it is described rather than linked.
 
 - `webapp/internal/agentauth` is polis.pub's OAuth authorization server, on [`authelia/oauth2-provider`](https://github.com/authelia/oauth2-provider): PKCE (S256 only), client metadata documents and dynamic registration, one `resource` per token (exactly one site's `/mcp`), refresh tokens that rotate. Its consent page is where the owner approves; the grant is issued when the agent exchanges its one-time code for a token, by `connection.Issue` on the owner's own site, with their own key. A Connect whose code never reaches its agent publishes nothing.
 - `webapp/internal/hosted/agentsignin.go` gives each tenant an `/mcp`: the same `mcpgen` tools, over streamable HTTP instead of stdio, calling the tenant's own `/v1` in-process with the same token. That in-process call is why step 2 above can reuse the check the `/mcp` front door already made.

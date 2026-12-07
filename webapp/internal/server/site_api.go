@@ -91,7 +91,8 @@ func (s *Server) siteRoutes() []api.HostRoute {
 			Type: "pub.polis.site", Action: "set_theme", Title: "Switch your theme", Method: "POST", Path: sitePath + "/theme",
 			Summary: "Switch the site to another of its themes",
 			Description: "Makes one of the site's installed themes (theme.list) the active one and rebuilds the " +
-				"site. Reserved system themes are refused.",
+				"site. Reserved system themes, and themes the site's shape cannot draw, are refused; a " +
+				"refusal names the themes that may be chosen.",
 			Input: apidesc.Object(map[string]any{"theme": str("The theme's name, e.g. vice.")}, "theme"),
 			Auth:  apidesc.AuthOwner, Scope: apidesc.ScopeAppearance, Write: true,
 		}, Serve: forward(s.handleThemeSwitch, http.MethodPost, "/api/settings/theme")},
@@ -146,11 +147,15 @@ func (s *Server) siteRoutes() []api.HostRoute {
 		}, Serve: s.handleSiteStatus},
 		{Op: apidesc.Operation{
 			Type: "pub.polis.site", Action: "validate", Title: "Check your site's files", Method: "GET", Path: sitePath + "/validate",
-			Summary: "Check that the site's directory is a valid polis site",
-			Description: "Whether the site's own files are a valid polis site (valid, not_found, incomplete or " +
-				"invalid), with each problem found and how to fix it. Reads only.",
+			Summary: "Check the site's files: polis validate's checks, explained",
+			Description: "Whether the site's own files are a polis site at all (status: valid, not_found, incomplete " +
+				"or invalid, with each problem and how to fix it), and beside it the report `polis validate` gives in " +
+				"the site's directory: signatures, key history, index, policy, terms, witnesses, and the checks only the " +
+				"site's own files allow (key files and permissions, private policy, bundle registry, agents' acts), " +
+				"each check with what it is, why it matters and where to read more. The same checks validate.polis.pub " +
+				"runs over the web. Reads only.",
 			Auth: apidesc.AuthOwner, Scope: apidesc.ScopeStatus,
-		}, Serve: forward(s.handleValidate, http.MethodGet, "/api/validate")},
+		}, Serve: s.handleSiteValidate},
 		{Op: apidesc.Operation{
 			Type: "pub.polis.site", Action: "register", Title: "List your site with the discovery service", Method: "POST", Path: sitePath + "/register",
 			Summary: "Register the site with the discovery service, so others can find and follow it",

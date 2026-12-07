@@ -272,6 +272,10 @@ body.focus .sheet > div { opacity: 1; transition: opacity .45s var(--ease) .15s;
 .pub-row { margin-top: 18px; padding: 18px 0 4px; border-top: 1px solid var(--line); text-align: right; }
 .pub-row .unpub { float: left; margin-top: 6px; color: var(--text-muted); }   /* taking a post down: quiet, at the left, away from Republish */
 .pub-row .unpub:hover { color: var(--text); }
+/* A post's address, chosen by its author: beside Publish, quiet, the usual one when blank. */
+.pub-row .addr { display: inline-flex; align-items: center; gap: 8px; margin-right: 14px; font: 12.5px var(--font-ui); color: var(--text-muted); }
+.pub-row .addr-in { width: 15em; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); font: 12.5px var(--font-mono, monospace); }
+.pub-row .addr-in:focus { outline: none; border-color: var(--text-muted); }
 
 .slim {
   font: 500 13px var(--font-ui); letter-spacing: .02em; cursor: pointer; padding: 7px 16px; border-radius: 8px;
@@ -302,7 +306,7 @@ body.focus .list { opacity: 0; transform: translateY(24px); visibility: hidden; 
 .item.cmt .ex { font-size: 16.5px; line-height: 1.7; color: var(--text); }
 /* Your comment, as on gather: set apart from the line naming the post, quietly. A faint tint and a thin
    gold rule at its edge mark it as the comment; full-colour type, nothing louder than a title. */
-.item.cmt .ex { padding: 10px 16px 11px 15px; border-left: 2px solid rgba(179, 154, 80, .55); border-radius: 0 10px 10px 0; background: rgba(138, 108, 4, .045); }   /* measured: 15px from the mark to the words, as for a title */
+.item.cmt .ex { padding: 10px 16px 11px 15px; border-left: 2px solid rgba(179, 154, 80, .55); border-radius: 0 10px 10px 0; background: rgba(138, 108, 4, .045); --ex-tint: rgba(138, 108, 4, .045); }   /* measured: 15px from the mark to the words, as for a title */
 .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: italic 600 15px/1 var(--font-content);
   background: radial-gradient(circle, #71bcc2 1px, transparent 1.4px) 0 0 / 6px 6px, #397f84; }
 .srow .av { width: 24px; height: 24px; font-size: 13px; flex: none; }
@@ -322,9 +326,16 @@ body.focus .list { opacity: 0; transform: translateY(24px); visibility: hidden; 
 .ex {
   font: 400 16.5px/1.75 var(--font-content); color: var(--text-soft);
   max-height: 7em; overflow: hidden; transition: max-height .5s var(--ease);
-  -webkit-mask-image: linear-gradient(#000 calc(100% - 1.75em), transparent); mask-image: linear-gradient(#000 calc(100% - 1.75em), transparent);   /* only the last line fades */
+  position: relative;
 }
-.item.open .ex, .ex.fits { -webkit-mask-image: none; mask-image: none; }   /* a piece that fits does not fade */
+/* Only the last line fades: a veil in the card's own colour (plus any tint the body sits on), not a
+   mask-image. A mask gives every body its own compositing layer, and Chromium left stale text from one
+   card's masked body painted over the next card's after the cards rose in (2026-11-29). */
+.ex::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1.75em; pointer-events: none;
+  background: linear-gradient(transparent, var(--ex-tint, transparent)), linear-gradient(transparent, var(--card));
+}
+.item.open .ex::after, .ex.fits::after { display: none; }   /* a piece that fits does not fade */
 .ex > :first-child { margin-top: 0; }
 .ex p, .ex ul, .ex ol, .ex pre, .ex blockquote { margin: 0 0 .9em; }
 .ex > :last-child { margin-bottom: 0; }
@@ -332,6 +343,10 @@ body.focus .list { opacity: 0; transform: translateY(24px); visibility: hidden; 
 .ex li::marker { color: var(--peach-dim); }
 .ex h2, .ex h3, .ex h4 { font: 500 1.15em/1.3 var(--font-content); color: var(--text); margin: 1.2em 0 .5em; }
 .ex a { color: var(--teal-soft); text-underline-offset: 3px; overflow-wrap: anywhere; }
+/* An action link (class="action", the one content class) as a pill, as a v5 site draws it, in the app's own
+   colours: the app does not take a site's theme, so a site's action tokens are not drawn here. */
+.ex a.action { display: inline-block; margin: .15em 0; padding: 9px 18px; border-radius: 20px; background: var(--teal-soft); color: var(--ink); font: 600 15px/1.3 var(--font-ui); text-decoration: none; }
+.ex a.action:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal-soft) 28%, transparent); }
 .ex code { font: 400 .82em var(--font-mono); background: var(--bg-light); padding: 1px 5px; border-radius: 4px; }
 .ex pre { background: var(--bg-light); border-radius: 8px; padding: 12px 14px; overflow-x: auto; }
 .ex pre code { background: none; padding: 0; }
@@ -351,6 +366,8 @@ body.focus .list { opacity: 0; transform: translateY(24px); visibility: hidden; 
    does nothing, so only its links and buttons point. */
 .item .ifoot { cursor: default; }
 .ifoot .sp { flex: 1; }
+.ifoot .more { font-size: 12.5px; color: var(--text-muted); text-decoration: none; }
+.ifoot .more:hover { color: var(--teal-soft); text-decoration: underline; text-underline-offset: 3px; }
 .ifoot .copy { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: inherit; }
 .ifoot :is(.copy, .out) { margin: 0 -5px; color: var(--text-muted); }
 .ifoot :is(.copy, .out):hover { color: var(--text); }
@@ -374,11 +391,24 @@ body.focus .list { opacity: 0; transform: translateY(24px); visibility: hidden; 
 .item.stuck .srow { opacity: 1; transform: none; pointer-events: auto; }
 .srow .sdate { flex: none; font-size: 12px; color: var(--text-muted); }
 .srow .sttl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 500 16px var(--font-content); color: var(--text); }
-.srow .stools { flex: none; display: flex; align-items: center; gap: 10px; }
+.srow .stools { flex: none; display: flex; align-items: center; gap: 6px; }
+/* Copy and open, at the pinned row's right while the card's own are scrolled away. */
+.srow .copy { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; background: none; border: 0; padding: 0; cursor: pointer; color: var(--text-muted); }
+.srow .copy svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.srow :is(.copy, .out):hover { background: var(--bg-light); color: var(--text); }
+.srow .copy.done { color: var(--sec-hue); }
 .srow .out { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--text-muted); }
 .srow .out svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .ifoot button.n { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: inherit; }
 .ifoot button.n:hover { color: var(--text); }
+/* The comment count's icon, a size up so a + fits inside it. On another site's post the count adds a
+   comment (v4's comment badge): on its rollover it takes the section's hue and its bubble shows a +. */
+.ifoot .cm-n .ic { display: inline-grid; width: 18px; height: 18px; }
+.ifoot .cm-n .ic svg { grid-area: 1 / 1; width: 18px; height: 18px; transition: opacity .15s; }
+.ifoot .cm-n .ic .add { opacity: 0; }
+.ifoot .cm-n.add:is(:hover, :focus-visible), .ifoot .cm-n.add:is(:hover, :focus-visible) b { color: var(--sec-hue); }
+.ifoot .cm-n.add:is(:hover, :focus-visible) .ic svg:not(.add) { opacity: 0; }
+.ifoot .cm-n.add:is(:hover, :focus-visible) .ic .add { opacity: 1; }
 /* Something waiting: the count warms to gold and carries the nav's "new since you looked" dot. */
 .ifoot .n.wait.has, .ifoot .n.wait.has b { color: var(--peach-soft); }
 .ifoot .n.wait.has::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #c2412d; margin-left: 1px; }
@@ -387,8 +417,8 @@ body.focus .list { opacity: 0; transform: translateY(24px); visibility: hidden; 
    A comment lives on its writer's site; under your post you see the ones you have blessed.
    Requests to comment sit first, tinted, with Bless on the right and a quiet "not here". */
 .thread { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .5s var(--ease); cursor: default; }
-.thread > div { min-height: 0; overflow: hidden; }
-.item.open .thread, .item.talk .thread { grid-template-rows: 1fr; }
+.thread > div { min-height: 0; overflow-x: visible; overflow-y: clip; }   /* clip, never hidden: a reply being written sticks inside it (dock), and spans the card past its sides */
+.item.talk .thread { grid-template-rows: 1fr; }   /* the comments open on their own, never with the body (2026-12-01) */
 .thread-in { margin-top: 18px; }   /* one rule per card: the thread runs on under the footer without a second */
 .cm { padding: 18px 0 14px; transition: opacity .25s var(--ease); }
 .cm + .cm:not(.req) { border-top: 1px solid rgba(138, 108, 4, .12); }
@@ -479,6 +509,24 @@ body.flying .fly { transform: none; box-shadow: -18px 0 40px rgba(40, 34, 20, .0
 .fly-body em { font-style: normal; color: var(--text); }
 .fly-body .k.lead { color: var(--text); }
 .fly-body a { color: var(--teal-soft); text-underline-offset: 3px; }
+/* Invite, in the flyout (v5 mockup 03-gather): the follow link, and an email field for each
+   invitation left today. */
+.fly-body .inv-k { margin: 22px 0 8px; font: 500 11px var(--font-mono); letter-spacing: .04em; color: var(--text-muted); display: flex; align-items: center; }
+.fly-body .inv-first { margin-top: 0; }
+.fly-body .inv-above { margin: 0 0 10px; }
+.fly-body .inv-k .left { margin-left: auto; letter-spacing: 0; }
+.fly-body .inv-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.fly-body .inv-lnk { flex: 1; min-width: 0; height: 38px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; background: var(--bg-light); font: 400 13.5px var(--font-mono); color: var(--teal-soft); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fly-body .inv-in { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; background: var(--bg-light); font: 400 14.5px var(--font-ui); color: var(--text); outline: none; transition: border-color .2s; }
+.fly-body .inv-in:focus { border-color: var(--peach-dim); }
+.fly-body .inv-in.bad { border-color: #b3694a; }
+.fly-body .inv-sub { margin: 6px 0 0; font-size: 13px; line-height: 1.55; color: var(--text-muted); }
+.fly-body .inv-sent { display: flex; align-items: center; gap: 8px; height: 38px; margin-bottom: 8px; padding: 0 12px; border-radius: 8px; border: 1px dashed var(--line); font: 400 14px var(--font-ui); color: var(--text-soft); animation: rise .4s var(--ease) both; }
+.fly-body .inv-sent::before { content: '✓'; color: var(--teal-soft); }
+.fly-body .inv-go { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.fly-body .inv-go .slim { margin-left: auto; }
+.fly-body .inv-err { font-size: 12.5px; color: #8a3a1c; }
+.fly-body .inv-rest { margin-top: 4px; padding: 12px 14px 13px; border-radius: 10px; background: var(--bg-light); font: 400 14.5px/1.6 var(--font-content); color: var(--text-soft); }
 /* The page's controls, one per row: its name as it appears, then what it does. */
 .fly-body .els { margin: 18px 0 4px; animation: rise .5s var(--ease) both; }
 .fly-body .el { padding: 11px 0 12px; border-top: 1px solid var(--line); }
@@ -498,6 +546,9 @@ body.flying .fly { transform: none; box-shadow: -18px 0 40px rgba(40, 34, 20, .0
    From the v5 gather mockup: the handle, the verb, the time at the right edge,
    the new dot in the gutter, and an event's lead line (spec 1.5). */
 .item .hd .hh { font-weight: 500; color: var(--text); }
+/* A site shown by its display website: its polis site, one quiet click away. */
+.item .hd .hp { margin-left: 5px; font-size: 11px; color: var(--text-muted); text-decoration: none; position: relative; top: -.5px; }
+.item .hd .hp:hover { color: var(--text); text-decoration: underline; }
 .item .hd .hh, .item .hd .vb { position: relative; top: -.5px; }
 .item .hd .vb { color: var(--text-soft); }
 .item .hd .sp { flex: 1; }
@@ -534,13 +585,62 @@ body[data-sec="gather"] .views button.on { color: var(--teal-soft); }
 body.searching .sq svg:first-child, body.focus .sq svg:first-child { opacity: 0; transform: rotate(45deg); }
 body.searching .sq .x, body.focus .sq .x { opacity: 1; transform: none; }
 body.focus .sq { background: none; color: var(--text-muted); border-color: var(--peach-dim); }
+/* What gather shows: a quiet menu at the toolbar's left end, styled as search's button was, with its caret. Open, each
+   option is an icon and its label. The sheet's close in focus mode. */
+.tbar[data-for="gather"] { position: relative; }
+.sbtn { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 7px 0 8px; margin-right: 4px; flex: none; border-radius: 8px; cursor: pointer;
+  background: rgba(0, 114, 143, .08); border: 1px solid var(--teal-soft); color: var(--teal-soft); transition: background .25s, color .25s, border-color .25s; }
+.sbtn:hover, .sbtn[aria-expanded="true"] { background: var(--teal-soft); color: var(--ink); }
+.sbtn .ic svg, .smenu svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.sbtn .chev { width: 9px; height: 9px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; opacity: .8; transition: transform .2s var(--ease); }
+.sbtn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.sbtn .x { display: none; width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; }
+body.focus .sbtn { width: 30px; padding: 0; justify-content: center; background: none; color: var(--text-muted); border-color: var(--peach-dim); }
+body.focus .sbtn .ic, body.focus .sbtn .chev { display: none; }
+body.focus .sbtn .x { display: block; }
+.smenu { position: absolute; top: calc(100% + 8px); left: -4px; z-index: 30; min-width: 168px; width: max-content; padding: 4px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 10px 28px rgba(40, 30, 10, .14); display: none; }
+.smenu.on { display: block; animation: fadein .15s var(--ease) both; }
+.smenu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none; font: 500 13px var(--font-ui); color: var(--text-soft); cursor: pointer; text-align: left; }
+.smenu button:hover { background: var(--bg-light); color: var(--text); }
+.smenu button span { white-space: nowrap; }
+.smenu button svg { flex: none; }
+.smenu button.on { color: var(--teal-soft); }
+.smenu button.on::after { content: '✓'; margin-left: auto; font-size: 12px; }
+body.focus .smenu { display: none; }
+/* All polis has no new: new is about the owner's network. */
+body[data-sec="gather"][data-scope="polis"] .kinds .ksep, body[data-sec="gather"][data-scope="polis"] .kinds .newk { display: none; }
 /* Search takes the filters' place, never sits beside them. */
 .tbar[data-for="gather"] .find { display: none; width: 340px; }
 .tbar[data-for="gather"] .find:focus-within { box-shadow: 0 0 0 1px var(--teal-soft); }
 .tbar[data-for="gather"] .find input::-webkit-search-cancel-button { display: none; }
 body.searching .tbar[data-for="gather"] .kinds { display: none; }
-body.searching .tbar[data-for="gather"] .find { display: flex; animation: slidein .3s var(--ease) both; }
+body.searching .tbar[data-for="gather"] .gfind { display: flex; animation: slidein .3s var(--ease) both; }
 body.focus .tbar[data-for="gather"] .find { display: none; }
+/* Manage my network: its controls take the filters' place (the handle
+   search, then the order), and its cards are the public following rows as
+   compact cards: the handle (to the site), how the two stand, the follow
+   button at the right; under it the site's latest post and its date. */
+.tbar[data-for="gather"] .mf { display: none; align-items: center; gap: 10px; }
+body[data-sec="gather"][data-scope="manage"] .tbar[data-for="gather"] .kinds { display: none; }
+body[data-sec="gather"][data-scope="manage"] .tbar[data-for="gather"] .mf { display: flex; animation: slidein .3s var(--ease) both; }
+body.focus .tbar[data-for="gather"] .mf { display: none; }
+.tbar[data-for="gather"] .mf .mfind { display: flex; width: 230px; }
+.ord { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 9px; background: var(--bg-light); }
+.ord button { border: 0; background: none; cursor: pointer; padding: 5px 11px; border-radius: 7px; font: 500 12.5px var(--font-ui); color: var(--text-muted); transition: background .2s, color .2s; }
+.ord button:hover { color: var(--text); }
+.ord button.on { background: var(--surface); color: var(--teal-soft); box-shadow: 0 0 0 1px var(--line); }
+.mlist .item.site { padding-top: 16px; padding-bottom: 15px; cursor: pointer; }
+.mlist .item.site .hd .hh { text-decoration: none; }
+.mlist .item.site:hover .hd .hh, .mlist .item.site .hd .hh:hover { color: var(--teal-soft); }
+.mlist .item.site .rel { font-size: 11.5px; line-height: 16px; padding: 2px 7px; border-radius: 6px; background: var(--bg-light); color: var(--text-muted); white-space: nowrap; }
+.mlist .item.site .hd .slim { padding: 4px 12px; font-size: 12.5px; }
+.mlist .item.site .l2 { display: flex; align-items: baseline; gap: 12px; margin-top: 6px; min-width: 0; }
+.mlist .item.site .lp { min-width: 0; font: italic 400 15px/1.5 var(--font-content); color: var(--text-muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mlist .item.site a.lp:hover { color: var(--teal-soft); }
+.mlist .item.site .lp.none { font: 400 12.5px var(--font-ui); opacity: .75; }
+.mlist .item.site .ld { flex: none; margin-left: auto; font: 400 12px var(--font-mono); color: var(--text-muted); }
+.mlist .item.site.gone .hd .hh, .mlist .item.site.gone .l2 { opacity: .6; }
+@media (max-width: 720px) { .tbar[data-for="gather"] .mf .mfind { width: auto; flex: 1; } }
 body.focus .found { opacity: 0; visibility: hidden; pointer-events: none; }
 .found .lbl2 { display: flex; align-items: center; gap: 8px; margin: 26px 2px 10px; font: 500 11px var(--font-mono); letter-spacing: .04em; color: var(--text-muted); }
 .found .lbl2:first-child { margin-top: 4px; }
@@ -554,7 +654,7 @@ body.focus .found { opacity: 0; visibility: hidden; pointer-events: none; }
 .slim.pulse { animation: folpulse .36s var(--ease); }
 @keyframes folpulse { 40% { transform: scale(1.08); } }
 /* A comment in gather: someone's words in their panel, in the section's colour. */
-body[data-sec="gather"] .item.cmt .ex { border-left-color: rgba(0, 114, 143, .45); background: rgba(0, 114, 143, .045); }
+body[data-sec="gather"] .item.cmt .ex { border-left-color: rgba(0, 114, 143, .45); background: rgba(0, 114, 143, .045); --ex-tint: rgba(0, 114, 143, .045); }
 body[data-sec="gather"] .cm.mine .cm-meta b { color: var(--teal-soft); }
 body[data-sec="gather"] .cm + .cm { border-top: 1px solid rgba(0, 114, 143, .12); }
 /* Replying in the card: a small sheet between the post and the other comments. */
@@ -570,6 +670,26 @@ body[data-sec="gather"] .cm + .cm { border-top: 1px solid rgba(0, 114, 143, .12)
 .ir-row .slim { padding: 5px 14px; font-size: 12.5px; }
 .slim.go { border-color: var(--peach); background: rgba(138, 108, 4, .12); font-weight: 600; }
 .item.composing .thread { grid-template-rows: 1fr; }
+/* The reply, docked (card.js dock): once it reaches the pinned row it pins under it as one line and a
+   Reply button, spanning the card as the row does, its sides carrying the card's stroke on, so the row
+   and the reply read as one header; the fade moves from under the row to under the reply, and the
+   comments scroll beneath. ⚠️ The thread clips (overflow: clip, not hidden) so the reply can stick. */
+.item.composing.stuck .ir-in { position: sticky; top: calc(var(--bar) + 56px); z-index: 3; }
+.item.docked .ir-in {
+  display: flex; align-items: center; gap: 12px; margin-left: -67px; margin-right: -35px; padding: 2px 35px 12px 67px;
+  border-radius: 0; background: var(--card); border: 1px solid var(--sec-line, transparent); border-top: 0; border-bottom: 1px solid var(--line);
+}
+.item.docked:hover .ir-in { border-left-color: var(--sec-hue); border-right-color: var(--sec-hue); }
+.item.docked .ir-in::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 26px; pointer-events: none; background: linear-gradient(var(--card) 15%, transparent); }
+.item.docked .sin::after { display: none; }
+.item.docked .ir-k { display: none; }
+.item.docked .ir-t { flex: 1; min-width: 0; min-height: 0; height: 38px; padding: 7px 14px; border-radius: 9px; background: var(--bg-light); border: 1px solid var(--line); font-size: 15.5px; line-height: 22px; overflow: hidden; }
+.item.docked .ir-t:focus { border-color: var(--peach-dim); }
+.item.docked .ir-row { flex: none; margin: 0; }
+.item.docked .ir-row :is(.fm, .cancel, .sp) { display: none; }
+.slim.go .short, .item.docked .slim.go .full { display: none; }
+.item.docked .slim.go .short { display: inline; }
+.item.docked .ir-row .slim { padding: 8px 16px; }
 /* A list a section hides (gather's, while search shows what it found) is gone, whatever its display. */
 .pane .list[hidden], .pane .found[hidden] { display: none; }
 
@@ -689,8 +809,21 @@ body.starting .newc { grid-template-rows: 1fr; margin-bottom: 14px; }
 }
 .row-edit .edit-rich .ProseMirror:focus-within { border-color: var(--peach-dim); }
 .row-edit .edit-row { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 8px; }
-.row-edit .scopes { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; color: var(--text-soft); }
-.row-edit .scopes .warn { display: block; margin: 2px 0 0 20px; font-size: 12px; color: #9a3a26; }
+/* The permissions an agent may be given (05-enhance's consent): one to a line, in the API's own
+   sentence, under a quiet label for what they let it do; the box ticks in the section's colour. */
+.row-edit .fl { display: block; }
+.row-edit .fl > span { display: block; margin-bottom: 6px; font: 500 12.5px var(--font-ui); color: var(--text-soft); }
+.row-edit .scopes { margin-top: 14px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.row-edit .scopes fieldset { margin: 0; padding: 0 0 6px; border: 0; min-width: 0; }
+.row-edit .scopes fieldset + fieldset { border-top: 1px solid var(--line); }
+.row-edit .scopes legend { float: left; width: 100%; padding: 12px 0 4px; font: 500 11px var(--font-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.row-edit .scope { clear: both; display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; font-size: 13.5px; line-height: 1.45; color: var(--text); cursor: pointer; }
+.row-edit .scope input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--peach-soft); cursor: pointer; }
+.row-edit .scope input:not(:checked) + span { color: var(--text-soft); }
+.row-edit .scope .warn { display: block; margin-top: 2px; font-size: 12px; color: #9a3a26; }
+/* An agent's row says what it may do in a few words, each a quiet chip. */
+.row .grants { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+.row .grants span { padding: 2px 8px; border-radius: 6px; background: var(--bg-light); font: 500 11.5px var(--font-ui); color: var(--text-soft); }
 .row-edit code.token { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--bg-light); font: 400 12.5px var(--font-mono); overflow-wrap: anywhere; }
 /* Search takes the groups' place, as in gather. */
 .tbar[data-for="enhance"] .find { display: none; width: 300px; }
@@ -755,8 +888,16 @@ body.msg-locked .feed.convos { filter: blur(7px); opacity: .55; pointer-events: 
 .pwflow input { display: block; width: 100%; box-sizing: border-box; height: 36px; margin-bottom: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font: 400 14px var(--font-ui); outline: none; }
 .pwflow .words { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 10px; }
 .pwflow .warn { padding: 9px 12px; border-radius: 8px; background: rgba(154, 58, 38, .07); font-size: 12.5px; color: var(--text-soft); }
+.pwflow .warn + .warn { margin-top: 8px; }
 .pwflow .err { color: #a2321f; }
 .pwflow .row2 { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 10px; }
+/* enhance › Your own website and its webhooks (spec 2.4): the file to serve, a secret shown once, each webhook's line. */
+.pwflow pre.pfile { margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface); font: 400 12.5px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pwflow code.token { display: block; margin: 6px 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface); font: 400 12.5px var(--font-mono); overflow-wrap: anywhere; }
+.pwflow .seg { margin-bottom: 10px; }
+.row .v .hook { margin: 4px 0 8px; }
+.row .v .hook code { font: 400 12.5px var(--font-mono); background: var(--bg-light); padding: 2px 6px; border-radius: 5px; overflow-wrap: anywhere; }
+.row .v .hook .link { margin-right: 12px; font-size: 12px; }
 /* "· edited <date>" after the date on the owner's republished items (3.3). */
 .item .hd .edited { white-space: nowrap; color: var(--text-muted); position: relative; top: .5px; }
 /* The agent's mark is one more fact in the date's own type, not a badge (2.1). */

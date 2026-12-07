@@ -34,8 +34,8 @@ func licensedSite(t *testing.T, choice string) (dir string, priv, pub []byte) {
 	return dir, priv, pub
 }
 
-func cfg() *DiscoveryConfig {
-	return &DiscoveryConfig{BaseURL: "https://maya.example", Generator: "polis-cli-go/test"}
+func cfg() *Config {
+	return &Config{BaseURL: "https://maya.example", Generator: "polis-cli-go/test"}
 }
 
 // verifyPost re-derives the signed bytes the way every verifier does — by

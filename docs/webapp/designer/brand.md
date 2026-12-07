@@ -4,6 +4,8 @@
 
 ⚠️ **The logged-out landing page this page measures was retired on 2026-11-19.** polis.pub's front page is now the v5 onboarding page, which sets its own tokens: a light palette, and the wordmark in Newsreader italic at 30px, weight 700. The landing sizes, the SOLS values and the hero headline below are kept as the record of the earlier design. The three type roles and the tone of voice still hold, and the v5 owner app uses the same three families. The rules every v5 page follows are the [v5 style guide](style-guide.md).
 
+> **Scope note.** polis.pub's hosted service is not in the public repository, so the files this page names under `webapp/internal/hosted/` cannot be opened here.
+
 ## Logo / Wordmark
 
 The polis logo is the word "polis" set in **Newsreader italic** at weight 550. It is not a graphic mark — the typography *is* the brand.
@@ -58,7 +60,7 @@ Three font families, each with a distinct role:
 
 SOLS is the system theme — what you see when logged out. It is the brand palette. It is **not** available as a personal theme (see [Themes](../../general/concepts/themes.md#what-ships-today) for why).
 
-The values below are the landing page's own tokens (`:root` in `webapp/internal/hosted/landing.go`). ⚠️ The `sols` theme file in the core bundle (`themes/sols/sols.css`) shares the peach, pink and cream family but not every value — its page background, for instance, is `#1a1525`.
+The values below were the retired landing page's own tokens (`:root` in `webapp/internal/hosted/landing.go`, since deleted). ⚠️ The `sols` theme file in the core bundle (`themes/sols/sols.css`) shares the peach, pink and cream family but not every value — its page background, for instance, is `#1a1525`.
 
 ### Backgrounds
 | Token | Value | Usage |

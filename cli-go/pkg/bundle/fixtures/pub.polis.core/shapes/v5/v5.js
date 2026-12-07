@@ -66,6 +66,35 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fromHTML = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 
+  // On a projected site (the site has authorised a display website), its post
+  // pages live on that website and polis.pub redirects them there. A card is
+  // then never filled from one (the fetch would cross to another origin and
+  // fail): it is drawn from what the query answered, and opening it goes there.
+  const postsElsewhere = document.body.dataset.postsElsewhere === '1';
+  const elsewhere = (path) => postsElsewhere && typeof path === 'string' && path.startsWith('/posts/');
+  // The site's own mark, as the server drew it on its cards: a card drawn here wears it too.
+  const siteMark = (() => { const m = col && col.querySelector('article.item .hd > .avatar-initial'); return m ? m.outerHTML : ''; })();
+
+  // A card drawn from a query's item, for one whose own page cannot (or need
+  // not) be read: the same header as a drawn card (the mark, then the date as
+  // "2 Jan 2006" in a link to the post), its title and its opening.
+  function plainCardHTML(it, mark, esc) {
+    const date = cardDate(it.published) || it.published_human || '';
+    const when = it.published ? '<time datetime="' + esc(it.published) + '">' + esc(date) + '</time>' : esc(date);
+    return '<article class="item still" data-path="' + esc(it.url) + '"><div class="hd">' + (mark || '')
+      + '<a class="hdt perma" href="' + esc(it.url) + '">' + when + '</a></div>'
+      + (it.title ? '<h3><a class="perma" href="' + esc(it.url) + '">' + esc(it.title) + '</a></h3>' : '')
+      + '<div class="ex"><p>' + esc(it.excerpt || '') + '</p></div></article>';
+  }
+
+  // The date a drawn card shows (the server's v5Date): "29 Nov 2026", in UTC.
+  function cardDate(iso) {
+    const t = Date.parse(iso || '');
+    if (isNaN(t)) return '';
+    const d = new Date(t);
+    return d.getUTCDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear();
+  }
+
   // ---------- A card from its own page ----------
   async function openHTML(path) {
     let html = cache.get(path);
@@ -83,32 +112,110 @@
   async function openCard(card) {
     const path = card.dataset.path;
     if (!path) return;
+    if (elsewhere(path)) { location.href = path; return; }   // straight to the display website, no failed fetch first
     let html;
     try { html = await openHTML(path); } catch (e) { location.href = path; return; }
     const opened = asNeighbour(fromHTML(html));
-    opened.dataset.folded = card.outerHTML;   // to fold back to exactly what was there
+    // ⭐ Opening the body leaves the comments as they were (the owner app's
+    // cards, 2026-12-01): open ones stay open, with what they already hold;
+    // closed ones stay closed.
+    const talking = card.classList.contains('talk');
+    const thread = talking && card.querySelector('.thread');
+    // To fold back to exactly what was there, its comments aside: they go
+    // with the card as they are (foldCard).
+    const was = card.cloneNode(true);
+    was.classList.remove('talk', 'stuck');
+    was.querySelector('.thread')?.replaceChildren();
+    was.querySelector('.thread')?.removeAttribute('data-filled');
+    was.querySelector('.ifoot .n')?.removeAttribute('aria-expanded');
+    opened.dataset.folded = was.outerHTML;
+    if (thread) { opened.querySelector('.thread')?.replaceWith(thread); opened.classList.add('talk'); }
+    else opened.querySelector('.thread')?.setAttribute('data-filled', '');
     card.replaceWith(opened);
+    showLess(opened);
+    markTalk(opened);
     focusable(opened.parentNode);
     // Its place to reply is the widget's (polis.pub's), mounted now it is in the page.
-    if (window.PolisWidget) window.PolisWidget.mount(opened.querySelector('[data-polis-widget="reply"]'));
+    if (!thread && window.PolisWidget) window.PolisWidget.mount(opened.querySelector('[data-polis-widget="reply"]'));
     return opened;
   }
 
   function foldCard(card) {
     if (!card.dataset.folded) return;   // only a card the reader opened folds; the page's own item stays open
     const folded = fromHTML(card.dataset.folded);
+    // ⭐ Folding the body leaves the comments as they are: open ones stay open
+    // under the folded card, the reply being written in them included.
+    if (card.classList.contains('talk')) {
+      const thread = card.querySelector('.thread');
+      const slot = folded.querySelector('.thread');
+      if (thread) { if (slot) slot.replaceWith(thread); else folded.appendChild(thread); }
+      folded.classList.add('talk');
+    }
     card.replaceWith(folded);
+    markTalk(folded);
     markFits(folded.parentNode);
     const top = folded.getBoundingClientRect().top;
     if (top < 80) window.scrollBy({ top: top - 82, behavior: 'smooth' });
   }
 
-  // The same card, folded: the stylesheet folds a card that is not open, and
-  // hides its thread.
-  async function foldedCard(path) {
-    const card = fromHTML(await openHTML(path));
-    card.classList.remove('open');
+  // showLess puts "show less" above the rule of a card the reader opened (the
+  // owner app's cards): a quiet line at the right that folds it again.
+  function showLess(card) {
+    if (!card.dataset.folded || card.querySelector(':scope > .fold')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fold';
+    b.textContent = 'show less';
+    card.insertBefore(b, card.querySelector(':scope > .ifoot') || card.querySelector(':scope > .thread'));
+  }
+
+  // ---------- A post's comments: opened and closed by its count ----------
+  // ⭐ As in the owner app (2026-12-01), the comments and the body never move
+  // each other: the count opens the comments under the card, whether its body
+  // is folded or open, and closes them again. A card whose thread the server
+  // did not draw (a folded one) takes it from the post's own page, once.
+  const threadFilled = (card) => { const t = card.querySelector('.thread'); return !!t && (t.hasAttribute('data-filled') || t.children.length > 0); };
+  async function fillThread(card) {
+    const path = card.dataset.path;
+    const html = await openHTML(path);
+    const from = fromHTML(html).querySelector('.thread');
+    if (!from) throw new Error('no thread');
+    from.removeAttribute('id');   // the page's own item keeps #comments
+    from.setAttribute('data-filled', '');
+    const slot = card.querySelector('.thread');
+    if (slot) slot.replaceWith(from); else card.insertBefore(from, null);
+    if (window.PolisWidget) window.PolisWidget.mount(from.querySelector('[data-polis-widget="reply"]'));
+  }
+  // markTalk says on the count whether it has the comments open.
+  function markTalk(card) {
+    const n = card.querySelector('.ifoot .n');
+    if (n) n.setAttribute('aria-expanded', card.classList.contains('talk') ? 'true' : 'false');
+  }
+  async function toggleTalk(card, on) {
+    if (on === undefined) on = !card.classList.contains('talk');
+    if (on && !threadFilled(card)) {
+      if (elsewhere(card.dataset.path)) { location.href = card.dataset.path + '#comments'; return; }
+      try { await fillThread(card); } catch (e) { location.href = card.dataset.path + '#comments'; return; }
+    }
+    card.classList.toggle('talk', on);
+    markTalk(card);
+    if (on) card.querySelector('.thread')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  // The same card, folded, as the server draws one (spec 4.2): its words are
+  // the item's opening lines, which the query's answer carries (opening_html,
+  // the server's own), never its full body; and it has no thread.
+  async function foldedCard(it) {
+    const card = fold(fromHTML(await openHTML(it.url)), it);
     asNeighbour(card);
+    return card;
+  }
+  function fold(card, it) {
+    card.classList.remove('open');
+    const ex = card.querySelector('.ex');
+    if (ex && it && it.opening_html) ex.innerHTML = it.opening_html;   // a server from before opening_html: the stylesheet folds the body
+    const thread = card.querySelector('.thread');
+    if (thread) thread.textContent = '';
     return card;
   }
 
@@ -243,11 +350,11 @@
   // A card for an item whose own page could not be read: its date, its
   // title, its opening words, all from the JSON and all escaped.
   function plainCard(it) {
-    return fromHTML('<article class="item still"><div class="hd"><a class="hdt" href="' + esc(it.url) + '">' + esc(it.published_human || '') + '</a></div>'
-      + (it.title ? '<h3><a class="perma" href="' + esc(it.url) + '">' + esc(it.title) + '</a></h3>' : '')
-      + '<div class="ex"><p>' + esc(it.excerpt || '') + '</p></div></article>');
+    return fromHTML(plainCardHTML(it, own(it) ? siteMark : '', esc));
   }
   const own = (it) => typeof it.url === 'string' && it.url.startsWith('/') && !it.url.startsWith('//');
+  // A card is filled from its own page, except where that page lives elsewhere.
+  const fromPage = (it) => own(it) && !elsewhere(it.url);
   const known = (it) => !!col.querySelector('article.item[data-path="' + CSS.escape(it.url) + '"]');
 
   // Below: each item takes its place at once, so the order is the sentence's,
@@ -261,7 +368,7 @@
       slot.setAttribute('aria-busy', 'true');
       slot.dataset.path = it.url || '';
       col.insertBefore(slot, more);
-      (own(it) ? foldedCard(it.url) : Promise.reject(new Error('not ours')))
+      (fromPage(it) ? foldedCard(it) : Promise.reject(new Error('not from its page')))
         .catch(() => plainCard(it))
         .then((card) => { if (n === drawing && slot.isConnected) { slot.replaceWith(card); markFits(col); } });
     });
@@ -367,7 +474,7 @@
     }
     if (n !== drawing) return;
     const items = (page.items || []).filter((it) => !(own(it) && known(it)));
-    const built = await Promise.all(items.map((it) => (own(it) ? foldedCard(it.url) : Promise.reject(new Error('not ours'))).catch(() => plainCard(it))));
+    const built = await Promise.all(items.map((it) => (fromPage(it) ? foldedCard(it) : Promise.reject(new Error('not from its page'))).catch(() => plainCard(it))));
     if (n !== drawing) return;
     // Items arrive oldest first; each goes on top in turn, so the newest ends at the top.
     keepPlace(() => built.forEach((card) => col.insertBefore(card, col.firstElementChild)));
@@ -456,7 +563,11 @@
   function landOnItem() {
     const item = col.querySelector('article.item[data-focus]');
     if (!item) return;
-    if (location.hash === '#comments') { item.querySelector('.thread')?.scrollIntoView({ block: 'start' }); return; }
+    // The page's own post opens with its comments closed, as every card does; its count opens them, and
+    // a link to #comments lands with them open.
+    item.querySelector('.thread')?.setAttribute('data-filled', '');
+    markTalk(item);
+    if (location.hash === '#comments') { item.classList.add('talk'); markTalk(item); item.querySelector('.thread')?.scrollIntoView({ block: 'start' }); return; }
     const above = item.previousElementSibling && item.previousElementSibling.matches('article.item[data-neighbour]');
     const nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || null;
     const fresh = !nav || nav.type === 'navigate';
@@ -468,16 +579,166 @@
 
   // ---------- Following: the one card with no page of its own ----------
   const fill = (tmpl, slots) => tmpl.replace(/⟪(\w+)⟫/g, (m, k) => (k in slots ? slots[k] : ''));
+  // ⭐ Each followed site's latest post comes from THAT SITE (Vincent, 2026-11-24: "the polis way"): the
+  // reader's browser asks each site its own newest post (/pql/all+posts+by+date?limit=1, a public JSON
+  // answer every polis site gives other pages), never this site's server or the discovery service. A
+  // site that does not answer (a self-hosted one that lets no other page read it) shows its address alone.
+  // What each site said is kept in this browser for a while (polis-following-latest), so a second visit
+  // draws at once, in order, and asks again only what has gone stale.
+  const LATEST_KEY = 'polis-following-latest';
+  const LATEST_TTL = 30 * 60 * 1000;           // a site's answer, posts or none
+  const LATEST_TTL_SILENT = 6 * 60 * 60 * 1000; // a site that did not answer: ask it less often
+  const LATEST_AT_ONCE = 6;                    // sites asked at the same time
+  const latestKept = (() => { try { return JSON.parse(localStorage.getItem(LATEST_KEY) || '{}') || {}; } catch (e) { return {}; } })();
+  const keepLatest = () => { try { localStorage.setItem(LATEST_KEY, JSON.stringify(latestKept)); } catch (e) { /* not kept: asked again next time */ } };
+  const stillGood = (e) => !!e && Date.now() - e.at < (e.silent ? LATEST_TTL_SILENT : LATEST_TTL);
+  // An answer's post: { t: title, u: its page, d: when published }, or null.
+  const latestOf = (e) => (e && e.p && e.p.u ? e.p : null);
+  // A display website's origin as an answer gives it: a plain https origin, nothing else.
+  const DISPLAY = /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/i;
+  // A post's page, only on the site that answered: its own path, or a full address on that site.
+  const pageOn = (d, url) => {
+    if (typeof url !== 'string') return '';
+    if (url.startsWith('/') && !url.startsWith('//')) return 'https://' + d + url;
+    return url.startsWith('https://' + d + '/') ? url : '';
+  };
+  async function askLatest(d) {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000);
+    try {
+      const res = await fetch('https://' + d + '/pql/all+posts+by+date?limit=1',
+        { headers: { Accept: 'application/json' }, mode: 'cors', credentials: 'omit', signal: stop.signal });
+      if (!res.ok) return { silent: 1 };
+      const it = ((await res.json()).items || [])[0];
+      if (!it) return { none: 1 };
+      // The post at its address on the site's display website, when the
+      // site's own answer names one; else its page on the site.
+      const shown = DISPLAY.test(String(it.author_display || '')) ? String(it.author_display).toLowerCase() : '';
+      const there = shown && typeof it.display_url === 'string' && it.display_url.toLowerCase().startsWith(shown + '/') ? it.display_url : '';
+      const u = there || pageOn(d, it.url);
+      return u ? { p: { t: String(it.title || ''), u, d: String(it.published || '') } } : { silent: 1 };
+    } catch (e) {
+      return { silent: 1 };
+    } finally {
+      clearTimeout(t);
+    }
+  }
+  // A post's day, as the cards write it: 25 Nov 2026.
+  const dayOf = (iso) => {
+    const t = Date.parse(iso || '');
+    return isNaN(t) ? '' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  };
+  // The card's order (Vincent, 2026-11-24): most recent post first, then by handle; every site with no
+  // post to show (none, no answer, or not asked yet) follows, by handle. The handle is the address
+  // without a leading "www.". The follow file keeps its own order (oldest follow first); only the card sorts.
+  const handleOf = (d) => d.toLowerCase().replace(/^www\./, '');
+  function byLatest(sites, kept) {
+    return sites.slice().sort((a, b) => {
+      const pa = latestOf(kept[a]), pb = latestOf(kept[b]);
+      const ta = pa ? Date.parse(pa.d) || 0 : -1, tb = pb ? Date.parse(pb.d) || 0 : -1;
+      if (ta !== tb) return tb - ta;
+      return handleOf(a).localeCompare(handleOf(b));
+    });
+  }
+  // markStyle is a followed site's mark from its avatar (the colours and pattern its own posts' cards
+  // show), or '' to keep its initial on the panel colour. ⛔ Every colour is checked to be a colour
+  // before it goes into a style attribute: the avatar comes from that site's own published data.
+  const HEX = /^#[0-9a-f]{3,8}$/i;
+  const HSL = /^hsl\(\s*\d{1,3}(\.\d+)?\s*,\s*\d{1,3}(\.\d+)?%\s*,\s*\d{1,3}(\.\d+)?%\s*\)$/i;
+  const colour = (c) => (typeof c === 'string' && (HEX.test(c) || HSL.test(c)) ? c : '');
+  // The owner app's patterns (frame.js PATTERNS), the same seven.
+  const PATTERNS = {
+    rings: (c) => "<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28'><circle cx='14' cy='14' r='10' fill='none' stroke='" + c + "' stroke-width='1.5'/><circle cx='14' cy='14' r='5' fill='none' stroke='" + c + "' stroke-width='1'/></svg>",
+    cross: (c) => "<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28'><line x1='4' y1='4' x2='24' y2='24' stroke='" + c + "' stroke-width='1.5'/><line x1='24' y1='4' x2='4' y2='24' stroke='" + c + "' stroke-width='1.5'/></svg>",
+    grid: (c) => "<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28'><line x1='9' y1='0' x2='9' y2='28' stroke='" + c + "' stroke-width='0.8'/><line x1='19' y1='0' x2='19' y2='28' stroke='" + c + "' stroke-width='0.8'/><line x1='0' y1='9' x2='28' y2='9' stroke='" + c + "' stroke-width='0.8'/><line x1='0' y1='19' x2='28' y2='19' stroke='" + c + "' stroke-width='0.8'/></svg>",
+    dots: (c) => "<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28'><circle cx='7' cy='7' r='2' fill='" + c + "'/><circle cx='21' cy='7' r='2' fill='" + c + "'/><circle cx='14' cy='14' r='2' fill='" + c + "'/><circle cx='7' cy='21' r='2' fill='" + c + "'/><circle cx='21' cy='21' r='2' fill='" + c + "'/></svg>",
+    stripes: (c) => "<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28'><line x1='-2' y1='6' x2='6' y2='-2' stroke='" + c + "' stroke-width='1.5'/><line x1='5' y1='13' x2='13' y2='5' stroke='" + c + "' stroke-width='1.5'/><line x1='12' y1='20' x2='20' y2='12' stroke='" + c + "' stroke-width='1.5'/><line x1='19' y1='27' x2='27' y2='19' stroke='" + c + "' stroke-width='1.5'/><line x1='26' y1='34' x2='34' y2='26' stroke='" + c + "' stroke-width='1.5'/></svg>",
+    diamond: (c) => "<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28'><polygon points='14,4 24,14 14,24 4,14' fill='none' stroke='" + c + "' stroke-width='1.5'/></svg>",
+    halves: (c) => "<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28'><rect x='0' y='14' width='28' height='14' fill='" + c + "' opacity='0.4'/></svg>",
+  };
+  function markStyle(av) {
+    if (!av || !colour(av.bg)) return '';
+    let st = 'background:' + av.bg + ';color:' + (colour(av.fg) || '#fff') + ';';
+    const w = Number(av.border_w);
+    if (colour(av.border) && w > 0 && w <= 6) st += 'box-shadow:0 0 0 ' + w + 'px ' + av.border + ';';
+    const pc = colour(av.pattern_color);
+    if (pc && PATTERNS[av.pattern]) st += 'background-image:url(data:image/svg+xml;base64,' + btoa(PATTERNS[av.pattern](pc)) + ');background-size:cover;';
+    return st;
+  }
+  let followingDraw = 0;
   function drawFollowing(items) {
     const card = document.getElementById('v5-following'), row = document.getElementById('v5-person');
     if (!card || !row) { col.replaceChildren(say('This view could not be loaded. Every post and comment is also on its own page.')); return; }
-    const sites = items.filter((it) => it.following && it.author_domain).map((it) => it.author_domain);
-    const rows = sites.map((d) => fill(row.innerHTML, { domain: esc(d), initial: esc(d.charAt(0).toUpperCase()) })).join('');
+    const n = ++followingDraw;
+    const avatarOf = {}, displayOf = {};
+    items.forEach((it) => {
+      if (!it.author_domain) return;
+      avatarOf[it.author_domain] = markStyle(it.author_avatar);
+      // ⭐ A site with a confirmed display website is shown by it (the site's
+      // answer says so); its polis site stays one click away.
+      if (DISPLAY.test(String(it.author_display || ''))) displayOf[it.author_domain] = String(it.author_display).toLowerCase();
+    });
+    const rowOf = (d) => {
+      const e = latestKept[d], p = latestOf(e), mark = avatarOf[d] || '', shown = displayOf[d] || '';
+      const name = shown ? shown.slice('https://'.length) : d;
+      return fill(row.innerHTML, {
+        domain: esc(d), initial: mark ? '' : esc(name.charAt(0).toUpperCase()),
+        site_url: esc(shown || 'https://' + d), name: esc(name),
+        name_title: shown ? ' title="' + esc(name) + ', the website of ' + esc(d) + '"' : '',
+        polis_link: shown ? ' <a class="hp" href="https://' + esc(d) + '" rel="noopener" title="' + esc(d) + ', where this site is signed">polis</a>' : '',
+        mark_style: esc(mark),
+        post_url: p ? esc(p.u) : '', post_title: p ? esc(p.t || 'untitled') : '', post_date: p ? esc(dayOf(p.d)) : '',
+        post_hidden: p ? '' : ' hidden', none_hidden: e && e.none ? '' : ' hidden',
+      });
+    };
+    let sites = byLatest(items.filter((it) => it.following && it.author_domain).map((it) => it.author_domain), latestKept);
     const count = sites.length + (sites.length === 1 ? ' site' : ' sites');
-    col.replaceChildren(fromHTML(fill(card.innerHTML, { count: esc(count), rows })));
+    col.replaceChildren(fromHTML(fill(card.innerHTML, { count: esc(count), rows: sites.map(rowOf).join('') })));
     if (!sites.length) col.appendChild(say('Not following anyone yet.'));
     const note = document.querySelector('.tbar[data-for="following"] .note');
     if (note) note.innerHTML = '<b>' + sites.length + '</b> ' + (sites.length === 1 ? 'site' : 'sites');
+
+    // Ask the sites whose answer is missing or stale, a few at a time. The rows near the screen go first
+    // (they are watched, and jump the queue as they come into view); the rest follow in the background.
+    const box = col.querySelector('.rows');
+    const due = sites.filter((d) => !stillGood(latestKept[d]));
+    if (!box || !due.length) return;
+    const elOf = (d) => [...box.querySelectorAll('.rowp')].find((el) => el.dataset.s === d);
+    const queue = due.slice();
+    const watch = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+      entries.forEach((en) => {
+        const i = en.isIntersecting ? queue.indexOf(en.target.dataset.s) : -1;
+        if (i > 0) queue.unshift(queue.splice(i, 1)[0]);
+      });
+    }, { rootMargin: '400px 0px' }) : null;
+    if (watch) due.forEach((d) => { const el = elOf(d); if (el) watch.observe(el); });
+    let left = due.length;
+    const done = () => {
+      if (--left || n !== followingDraw) return;
+      if (watch) watch.disconnect();
+      // All answered: put the card in order once, unless the reader has moved on (scrolled, or searching).
+      const now = byLatest(sites, latestKept);
+      if (now.join() === sites.join() || window.scrollY > 40 || query) return;
+      now.forEach((d) => { const el = elOf(d); if (el) box.appendChild(el); });
+      sites = now;
+    };
+    const worker = async () => {
+      while (queue.length && n === followingDraw) {
+        const d = queue.shift();
+        const answer = await askLatest(d);
+        latestKept[d] = Object.assign(answer, { at: Date.now() });
+        keepLatest();
+        if (n !== followingDraw) return;
+        const old = elOf(d);
+        if (old) {
+          const el = fromHTML(rowOf(d));
+          el.hidden = old.hidden;   // a search that hid it still does
+          if (watch) { watch.unobserve(old); }
+          old.replaceWith(el);
+        }
+        done();
+      }
+    };
+    for (let i = 0; i < Math.min(LATEST_AT_ONCE, due.length); i++) worker();
   }
 
   // ---------- Search ----------
@@ -505,7 +766,7 @@
     } catch (e) { /* an address that cannot change keeps the search in the page only */ }
     if (view.sec === 'following') {
       let shown = 0;
-      col.querySelectorAll('.rowp').forEach((a) => { const hit = siteMatches(a.dataset.s, query); a.hidden = !hit; shown += hit; });
+      col.querySelectorAll('.rowp').forEach((a) => { const hit = siteMatches(a.dataset.s, query) || (!!a.dataset.n && siteMatches(a.dataset.n, query)); a.hidden = !hit; shown += hit; });
       col.querySelector('.nomatch')?.remove();
       if (query && !shown) { const p = say('Nothing here matches.'); p.classList.add('nomatch'); col.appendChild(p); }
       return;
@@ -542,7 +803,7 @@
   function stickRows() {
     const line = (menuBox ? menuBox.getBoundingClientRect().bottom : 54) + 10;
     document.querySelectorAll('main.col article.item').forEach((card) => {
-      if (!(card.classList.contains('open') || card.classList.contains('still'))) { card.classList.remove('stuck'); return; }
+      if (!(card.classList.contains('open') || card.classList.contains('still') || card.classList.contains('talk'))) { card.classList.remove('stuck'); return; }
       // The first heading that is drawn: an untitled card's title is in the page
       // but hidden, and a hidden element measures 0x0 at the window's top, which
       // read as "scrolled under the menu" and pinned the card mid-page.
@@ -674,7 +935,7 @@
 
   // A card's copy button puts its address on the clipboard, and says so for a moment.
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('.ifoot .copy');
+    const b = e.target.closest('.ifoot .copy, .srow .copy');
     if (!b) return;
     e.preventDefault();
     e.stopPropagation();
@@ -686,22 +947,24 @@
     b.doneT = setTimeout(() => { b.classList.remove('done'); b.title = 'Copy the link'; }, 1400);
   }, true);
 
-  // A folded card's count opens the card in place, at its thread (spec 1.5's footer: a button that opens the
-  // thread), and pressed again on a card the reader opened, closes it. On an item's own page, where the card
-  // stays open, it goes to the thread smoothly rather than jumping to the #comments anchor.
+  // A post's count opens its comments under the card and closes them again (spec 1.5's footer: a button that
+  // opens the thread), on every card, the page's own post included, and never opens or folds the body.
   document.addEventListener('click', (e) => {
     const n = e.target.closest('.ifoot .n');
     const card = n && n.closest('article.item');
     if (!card || card.classList.contains('still')) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!card.classList.contains('open')) {
-      openCard(card).then((opened) => { if (opened) opened.querySelector('.thread')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
-    } else if (card.dataset.folded) {
-      foldCard(card);
-    } else {
-      card.querySelector('.thread')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    toggleTalk(card);
+  }, true);
+
+  // "show less" folds a card the reader opened.
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('article.item > .fold');
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    foldCard(b.closest('article.item'));
   }, true);
 
   document.addEventListener('keydown', (e) => {

@@ -1,5 +1,9 @@
 <!--
-    v5 shape · person.html — one site in the following card: its initial, its
-    address, and a link to it. Filled by /v5.js (see following.html).
+    v5 shape · person.html — one site in the following card: its initial and address, which go to the
+    site (its mark is that site's own avatar, as its posts' cards show it, or its initial when it has
+    none to show), and under them its latest post, which goes to the post, with the post's date at the right.
+    A site that has never posted says so; a site the card cannot ask about shows its address alone.
+    Filled by /v5.js (see following.html): it fills every slot, escaped, and hides the line that does
+    not apply with the hidden attribute.
 -->
-<a class="rowp" href="https://{{domain}}" rel="noopener" data-s="{{domain}}"><span class="avatar-initial other">{{initial}}</span><span class="h">{{domain}}</span></a>
+<div class="rowp" data-s="{{domain}}" data-n="{{name}}"><a class="ava" href="{{site_url}}" rel="noopener" tabindex="-1"><span class="avatar-initial other" style="{{mark_style}}">{{initial}}</span></a><span class="txt"><a class="h" href="{{site_url}}" rel="noopener"{{name_title}}>{{name}}</a>{{polis_link}}<span class="l2"{{post_hidden}}><a class="lp" href="{{post_url}}" rel="noopener">{{post_title}}</a><span class="ld">{{post_date}}</span></span><span class="l2"{{none_hidden}}><span class="lp none">no posts yet</span></span></span></div>

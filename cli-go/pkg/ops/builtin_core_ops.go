@@ -1,7 +1,10 @@
 package ops
 
 import (
+	"fmt"
+
 	"github.com/vdibart/polis-cli/cli-go/pkg/apidesc"
+	"github.com/vdibart/polis-cli/cli-go/pkg/pagecursor"
 )
 
 // The core bundle's operations, described.
@@ -45,8 +48,15 @@ var coreOperations = []apidesc.Operation{
 		Description: "The site's own published posts from its public index, newest first: each post's title, " +
 			"date, address and version. No bodies; fetch a post's address for its text. For each post's " +
 			"opening and its comment counts, use the query operation instead (pub.polis.query.pql, e.g. " +
-			"'all posts from me'). Public.",
+			"'all posts from me'). Without limit it answers every post. With limit (or cursor) it answers one " +
+			"page and pagination.next_cursor, paged as the query operation pages: send next_cursor back as " +
+			"cursor for the next page; it is empty on the last. A limit that is not a whole number above zero, " +
+			"or a cursor this list did not issue, is refused. Public.",
 		Auth: apidesc.AuthPublic,
+		QueryParams: map[string]string{
+			"limit":  fmt.Sprintf("Optional: how many posts per page (at most %d; a larger limit is cut to it). Without it, every post.", pagecursor.MaxLimit),
+			"cursor": fmt.Sprintf("Optional: the next_cursor of the previous page. Given without limit, the page holds %d.", pagecursor.DefaultLimit),
+		},
 	},
 	{
 		Type: typePost, Action: "create", Title: "Publish a post", Method: "POST", Path: at("post"),
@@ -59,6 +69,9 @@ var coreOperations = []apidesc.Operation{
 			"markdown": apidesc.String("The post's text, in markdown. Must not be empty."),
 			"filename": apidesc.String("Optional file name for the post; chosen from the title when absent."),
 			"draft_id": apidesc.String("Optional: the owner's draft this post was written in, as a save answered it. It is removed once the post is published."),
+			"page_path": apidesc.String("Optional: the post's address on its site, chosen by its author, e.g. /writing/my-post " +
+				"(at least two parts; lowercase letters, digits, dashes, underscores, dots; not one of the site's own addresses). " +
+				"Signed into the post; its page and its source live there. Absent: the system default (/posts/<date>/<slug>.html)."),
 		}, "markdown"),
 		Auth: apidesc.AuthOwner, Scope: apidesc.ScopePublish,
 		Write: true, Signs: true,
@@ -74,6 +87,9 @@ var coreOperations = []apidesc.Operation{
 		Input: apidesc.Object(map[string]any{
 			"path":     apidesc.String("The post's source path, e.g. content/pub.polis.core/post/20261113/hello.md."),
 			"markdown": apidesc.String("The post's new text, in markdown."),
+			"page_path": apidesc.String("Optional: give the post a new address, e.g. /writing/my-post, or \"\" to return it to the " +
+				"system default. Absent keeps the address it has. A new address is a new signed version; its old address " +
+				"then redirects to the new one, and comments made against either stay on the post."),
 		}, "path", "markdown"),
 		Auth: apidesc.AuthOwner, Scope: apidesc.ScopePublish,
 		Write: true, Signs: true,

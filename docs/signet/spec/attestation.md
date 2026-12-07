@@ -144,6 +144,7 @@ points here rather than restating it.
 | `pub.polis.attestation.custody` | identity | the issuer — an **operator** — holds this party's identity key, and says how it signs with it — payload keys in [`custody.md` §12](custody.md#12-custody-of-a-tenants-key--the-tenant-half) |
 | `pub.polis.attestation.custody-grant` | identity | the issuer — a **tenant** — grants custody of its key to this operator, and says how the grant was obtained — payload keys in [`custody.md` §12](custody.md#12-custody-of-a-tenants-key--the-tenant-half) |
 | `pub.polis.attestation.grant` | identity **= the issuer** | the issuer — a **user** — records what a user agent is to her: its name, who provides it, which versioned behaviours, and how the record was obtained. Revoked by `withdrawal`. ⛔ **Not custody.** Payload keys and the writer rule in [`delegation.md` §3](delegation.md#3-the-grant-record) |
+| `pub.polis.attestation.projection` | uri **= a display origin** | the issuer — a **source** site — authorises this origin to display its content. The origin confirms with a file of its own; see [§4.2](#42-projection-authorises-a-display-site-and-the-display-confirms) |
 
 ⚠️ **This is a reserved list, NOT a registry.** Nothing validates against it, nothing rejects a
 predicate outside it, and there is no lookup table. A registry is a thing to build once several
@@ -188,6 +189,83 @@ between two observations; a reader composes those and can see the gap.
 
 ⚠️ **These are WRITER rules.** `polis attest issue` refuses an `integrity` record without the three
 required keys. Readers still verify and render any record (§7).
+
+### 4.2 `projection` authorises a display site, and the display confirms
+
+A site may be shown somewhere other than where it is published: its owner builds their own website
+that reads the site's published files and renders them their own way (a *remote projection*). The
+`projection` record is the source's half of saying **which** display is the author's.
+
+**The record.** The issuer is the source site. The subject is the display **origin**, as a `uri`:
+`https`, a lower-case host, and nothing after it (no path, port, query, fragment or user). One payload
+key is REQUIRED:
+
+| Key | Value |
+|---|---|
+| `scope` | `domain` — every post of the source, displayed by the subject origin. The only value written today. A narrower scope (a path prefix, one post) will be a new value of this key, never a new predicate |
+
+⛔ **`scope` has no default.** A record without it is refused by the writer, and a reader never reads
+an absent scope as "everything". A reader meeting a `scope` it does not know still verifies the
+record (§7) and does not interpret it.
+
+Worked example. The record:
+
+```json
+{ "type": "pub.polis.attestation", "issuer": "https://vdibart.polis.pub",
+  "predicate": "pub.polis.attestation.projection",
+  "subject": { "type": "uri", "id": "https://vdibart.com" },
+  "payload": { "scope": "domain" },
+  "asserted": "2026-12-01T00:00:00Z", "generator": "polis-cli-go/test" }
+```
+
+signs exactly these bytes:
+
+```
+{"type":"pub.polis.attestation","issuer":"https://vdibart.polis.pub","predicate":"pub.polis.attestation.projection","subject":{"type":"uri","id":"https://vdibart.com"},"payload":{"scope":"domain"},"asserted":"2026-12-01T00:00:00Z","generator":"polis-cli-go/test"}
+```
+
+**The display's half: `/.well-known/polis-projection`.** The display origin serves one small JSON
+file naming the site(s) it displays:
+
+```json
+{ "v": "pub.polis.projection.v1",
+  "sources": ["https://vdibart.polis.pub"] }
+```
+
+- `sources` is a list: one origin may display several sites. An entry is a site's address, or an object
+  `{ "site": "<address>", "posts": "<route>" }` giving that site its own landing route.
+- While a site has authorised a display website, polis.pub serves none of its post pages: a request for one
+  answers **one permanent redirect (308) straight to the post's address on the website**, `<origin><the post's
+  address>`: the post's own path when its author chose one (`/writing/my-post`), else its usual address
+  (`/posts/<date>/<slug>.html`); for an address the post has moved away from, its current one. So a website
+  serves each post at the post's address, and one that maps addresses its own way answers that address with its
+  own redirect. polis.pub's own links go to the post's address directly, with no redirect. The target is always
+  on the authorised origin.
+- `posts` (optional, at the top level for every source, or on one source's entry; **the more specific wins**)
+  is the website's **landing route**: a path on the website that maps a post's signed source
+  (`<origin><posts>?source=<the post's signed source URL>`) to its own address for the post. polis.pub no
+  longer redirects to it; it stays for links made before, and for tools that know only a post's source. A
+  route is a path on the website (it starts with `/`, never `//`, and has no query, fragment or backslash);
+  anything else is ignored.
+- ⚠️ **The file is not signed, and does not need to be.** Control of the origin is the proof; the
+  signature is on the source's half.
+- ⛔ **It is never a `.well-known/polis`.** Every polis tool reads that document as "this origin is a
+  polis site", and a display site is not one.
+- A reader fetches it without following redirects: a redirect to another host would let that host
+  confirm in the display's name.
+
+**What a reader may conclude.** *"Authorised display"* only when **both halves exist**: a `projection`
+record from the source that verifies against the source's key (through its key history), is not
+withdrawn, and names the origin; and the origin's file naming the source. Either half alone proves
+nothing: a source cannot claim someone else's domain, and a domain cannot claim a site whose key it
+does not hold.
+
+⛔ **What it does not prove.** Public content can be copied, and a `projection` record does not stop
+that. It proves which copy the author authorised, dated, and — once registered — witnessed by a
+discovery service (see [witness.md](witness.md)). Never describe it as preventing copies.
+
+**Withdrawing it** is the ordinary `withdrawal` record (§6); nothing is deleted. A display that moves to
+another origin is a withdrawal and a new record.
 
 ## 5 Subjects
 
@@ -721,8 +799,9 @@ unrecognised fields is the follow file's too (§3 there).
 ### 5 The four states, and why they are four
 
 Identical to the follow file's (§5 above), and for a sharper reason: **most sites will be `unsigned`
-for a long time.** A blessing list is only signed when its author next blesses or unblesses
-something (a key rotation re-signs a list that is already signed; it never signs one that is not), and
+for a long time.** A blessing list is only signed when its author's own software next writes it: a
+bless or unbless, a blessing sync, or a comment moving to blessed (a rebuild from the discovery
+service's view writes it unsigned, on purpose; a key rotation re-signs a list that is already signed; it never signs one that is not), and
 every file written before this shipped has no signature at all. An implementation that
 reads absent-as-failure reports the entire network as broken on its first sweep.
 

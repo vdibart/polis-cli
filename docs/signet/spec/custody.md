@@ -4,6 +4,8 @@
 
 *For* [Reviewers](../../README.md#reviewing-the-security-and-identity-design) · [Developers](../../README.md#building-on-polis) — *About* [Identity](../../general/README.md#identity) — *Kind* [Spec](../../README.md#kinds-of-page) — *Component* [Hosted service](../../ops/README.md) — *Code* [`cli-go/pkg/actor`](../../../cli-go/pkg/actor) — *See also* [concept](../../general/concepts/actors.md) · [recipe](../recipes/07-check-an-actor.md)
 
+> **Scope note.** The discovery service and polis.pub's hosted service are not in the public repository, so the files this page names under `discovery-service/` and `webapp/internal/hosted/` cannot be opened here. This spec is the public statement of what they implement.
+
 **Lives in:** `content/pub.polis.core/actor/registry.json` · **Discovered by:** `.well-known/polis` → `actor_registry` · **Content type:** `pub.polis.actor`
 
 *§1–§11 are the **actor** half — an operator's own actors. §12 is the **tenant** half — an operator
@@ -331,10 +333,11 @@ actor with nothing to say.**
 
 ## 9 What actors do with the registry
 
-Three passes on the reference deployment read it, each **before it acts on a site**: Medic's cache
+Four places on the reference deployment read it, each **before it acts on a site**: Medic's cache
 upkeep (it skips actor sites), the pass that issues default Rosie grants (it issues none on an actor
-site), and the custody declaration pass (it finds the one operator whose registry it trusts, and
-refuses when there are none or several). Patrol, Judge, Clerk and Chaplain do not read it: they check
+site), the custody declaration pass (it finds the one operator whose registry it trusts, and
+refuses when there are none or several), and agent sign-in (an agent cannot sign in to an actor's
+site or the operator's). Patrol, Judge, Clerk and Chaplain do not read it: they check
 an actor site like any other, and Judge skips only itself, by handle. Where it is read, this is
 defence in depth rather than the primary control: the operator holds every key, so it stops
 mistakes, not an operator who has decided to misbehave.

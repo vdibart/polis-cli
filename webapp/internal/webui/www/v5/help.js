@@ -53,8 +53,8 @@
     "lead": "What&rsquo;s happening around your polis network: posts from people you follow, replies to you, and who followed you.",
     "els": [
       [
-        "<i><svg viewBox='0 0 24 24'><circle cx='11' cy='11' r='6.5'/><path d='M20 20l-4.2-4.2'/></svg></i>search",
-        "Finds people and sites, and posts by a word of their title, across polis. Type an address like maren.polis.pub to go straight to that site."
+        "latest from my network · latest from all polis · manage my network · search all polis",
+        "What gather shows, from the menu at the toolbar's left end: the latest from the people you follow, the latest from everyone on polis, your network to manage (who you follow and who follows you, to follow or unfollow, found by handle and ordered by latest post or A to Z), or a search that finds people and sites, and posts by a word of their title. Type an address like maren.polis.pub to go straight to that site."
       ],
       [
         "posts · comments · events",
@@ -66,7 +66,7 @@
       ],
       [
         "a post",
-        "Click to read it in full. <em>reply</em> writes a comment under it, and <em>focus mode</em> opens the full editor."
+        "Click to read it in full. Its comment count adds a comment: the reply box opens above the comments (click it again to close them), and <em>focus mode</em> opens the full editor. Scrolled down, the reply stays under the post's pinned title as one line."
       ],
       [
         "comments under a post",
@@ -129,7 +129,7 @@
     "lead": "Your settings, in five groups. Click a card to open its settings, and again to close it.",
     "els": [
       [
-        "<i><svg viewBox='0 0 24 24'><circle cx='11' cy='11' r='6.5'/><path d='M20 20l-4.2-4.2'/></svg></i>search",
+        "<i><svg viewBox='0 0 24 24'><circle cx='11' cy='11' r='6.5'/><path d='M20 20l-4.2-4.2'/></svg></i>search settings",
         "Finds a setting by name."
       ],
       [
@@ -169,7 +169,7 @@
       ]
     ]
   },
-  // "how it works" in the footer: kay's orientation to polis itself, the same
+  // "faq" in the footer: kay's orientation to polis itself, the same
   // on every page (frame.js opens it with openHelp('polis')).
   "polis": {
     "lead": "polis is your own website for writing, and a way to read and answer what other people write. Everything you publish is signed with your key, so anyone can check it came from you.",

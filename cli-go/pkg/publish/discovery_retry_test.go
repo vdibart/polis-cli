@@ -87,7 +87,7 @@ func TestRegisterPost_RetriesOnTransientFailure(t *testing.T) {
 
 	dataDir, privKey := setupDataDir(t, server.URL)
 
-	cfg := &DiscoveryConfig{
+	cfg := &Config{
 		DiscoveryURL: server.URL,
 		BaseURL:      "https://alice.example",
 	}
@@ -126,7 +126,7 @@ func TestRegisterPost_GivesUpAfterRetry(t *testing.T) {
 
 	dataDir, privKey := setupDataDir(t, server.URL)
 
-	cfg := &DiscoveryConfig{
+	cfg := &Config{
 		DiscoveryURL: server.URL,
 		BaseURL:      "https://alice.example",
 	}
@@ -165,7 +165,7 @@ func TestRegisterPost_SucceedsOnFirstAttempt(t *testing.T) {
 
 	dataDir, privKey := setupDataDir(t, server.URL)
 
-	cfg := &DiscoveryConfig{
+	cfg := &Config{
 		DiscoveryURL: server.URL,
 		BaseURL:      "https://alice.example",
 	}

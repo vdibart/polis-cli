@@ -32,11 +32,16 @@ const streamPageLimit = 1000
 // re-verify autobless DS attestations (that gate lives in stream.BlessingHandler,
 // which needs a DSKeyCache the CLI does not wire up).
 //
+// The owner runs this, so the list it writes is signed with the owner's key
+// (privateKey), as every owner-side write of blessed.json is; the grants it
+// restores are the owner's own, each one already signed when it was made. An
+// empty key writes the list unsigned rather than leaving a stale signature.
+//
 // NOTE: the earlier implementation queried granted relationships by
 // {actor: thisDomain}, which returned the tenant's OWN comments blessed
 // elsewhere (relationships store actor = the commenter), not the comments the
 // tenant blessed on its posts — syncing the wrong set.
-func SyncBlessedComments(siteDir, domain string, client *discovery.Client) (*SyncResult, error) {
+func SyncBlessedComments(siteDir, domain string, client *discovery.Client, privateKey []byte) (*SyncResult, error) {
 	result := &SyncResult{}
 
 	// Load current local blessed comments so we can skip ones we already hold.
@@ -91,7 +96,7 @@ func SyncBlessedComments(siteDir, domain string, client *discovery.Client) (*Syn
 				URL:       commentURL,
 				BlessedAt: evt.Timestamp,
 			}
-			if err := metadata.AddBlessedComment(storage.At(siteDir), extractPostPath(inReplyTo), bc); err != nil {
+			if err := metadata.AddBlessedCommentSigned(storage.At(siteDir), extractPostPath(inReplyTo), bc, privateKey); err != nil {
 				// Best-effort: log-and-continue, as before.
 				continue
 			}

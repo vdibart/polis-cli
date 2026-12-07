@@ -64,6 +64,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	pathpkg "path"
 	"regexp"
@@ -159,6 +161,27 @@ const (
 	// the discovery service's machine-checkable authority link, never proof of
 	// consent. One grant covers everything the key can do (scope=custodial).
 	PredicateCustodyGrant = "pub.polis.attestation.custody-grant"
+	// PredicateProjection — the issuer (a SOURCE site) authorises a display
+	// origin to show its content: "https://vdibart.com is an authorised display
+	// of what I publish". The display origin confirms with an unsigned file of
+	// its own (pkg/projection, /.well-known/polis-projection); a reader decides
+	// "authorised display" only when both halves exist.
+	//
+	// ⚠️ It proves WHICH copy the author authorised. It does not stop anyone
+	// copying public content, and nothing may describe it as if it did.
+	PredicateProjection = "pub.polis.attestation.projection"
+)
+
+// The projection record's payload (spec §4.2).
+const (
+	// ProjectionKeyScope is REQUIRED: how much of the source the display shows.
+	// There is no default — an absent scope must never read as "everything".
+	ProjectionKeyScope = "scope"
+	// ProjectionScopeDomain — every post of the source, displayed by the
+	// subject origin. The one value written today. A narrower scope (a path
+	// prefix, one post) is room left for later: it will be a new VALUE of this
+	// key, never a new predicate.
+	ProjectionScopeDomain = "domain"
 )
 
 // The custody records' payloads (spec custody.md §12). Each record carries ONE
@@ -299,6 +322,52 @@ func checkCustody(r *Record) error {
 		return fmt.Errorf("payload %s=%q must be an https URL", CustodyKeyTerms, terms)
 	}
 	return nil
+}
+
+// checkProjection is the WRITER rule for PredicateProjection.
+//
+// The subject is the display ORIGIN, as a uri: https, a host, nothing after it
+// (no path, query, fragment, user or port). An origin is what a browser and a
+// search engine treat as "a site", and it is what the display's confirmation
+// file is served from. ⛔ `scope` has no default.
+func checkProjection(r *Record) error {
+	if r.Subject.Type != SubjectURI {
+		return fmt.Errorf("a projection is about a display origin: subject type must be %q", SubjectURI)
+	}
+	if r.Subject.Version != "" {
+		return fmt.Errorf("a projection's subject is an origin, which carries no version pin")
+	}
+	if !IsDisplayOrigin(r.Subject.ID) {
+		return fmt.Errorf("a projection's subject %q must be an https origin, e.g. https://example.com (no path, port, query or user)", r.Subject.ID)
+	}
+	switch r.Payload[ProjectionKeyScope] {
+	case ProjectionScopeDomain:
+	case "":
+		return fmt.Errorf("a projection requires payload %s=%s — there is no default, because an absent scope must never read as everything",
+			ProjectionKeyScope, ProjectionScopeDomain)
+	default:
+		return fmt.Errorf("payload %s=%q: the only scope written today is %q", ProjectionKeyScope, r.Payload[ProjectionKeyScope], ProjectionScopeDomain)
+	}
+	return nil
+}
+
+// IsDisplayOrigin reports whether s is an https origin in the one form a
+// projection names it: lower-case "https://" plus a lower-case host with at
+// least one dot, and nothing else.
+func IsDisplayOrigin(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil ||
+		u.Port() != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" ||
+		(u.Path != "" && u.Path != "/") || strings.HasSuffix(s, "/") {
+		return false
+	}
+	h := u.Hostname()
+	// A name, never an address: a display is a website someone can confirm by
+	// its name, and an IP literal is no one's site.
+	if net.ParseIP(h) != nil {
+		return false
+	}
+	return h == strings.ToLower(h) && strings.Contains(h, ".") && s == "https://"+h
 }
 
 // Subject types.
@@ -685,28 +754,87 @@ func issue(site storage.Site, r *Record, privateKey []byte) (string, error) {
 			return "", err
 		}
 	}
+	if r.Predicate == PredicateProjection {
+		if err := checkProjection(r); err != nil {
+			return "", err
+		}
+	}
 	// A forward reference is written by Withdraw onto an EXISTING record, never
 	// issued with a new one — a record cannot already be retracted.
 	r.WithdrawnBy = ""
 
-	if r.Asserted == "" {
-		r.Asserted = time.Now().UTC().Format("2006-01-02T15:04:05Z")
-	}
-	// Stamped BEFORE signing. `generator` is inside the signing base, so
-	// stamping after would produce a record that writes cleanly, parses
-	// cleanly, and never verifies again — epic 02's E4, exactly.
-	r.Generator = GetGenerator()
+	// ⛔ A NEW RECORD IS A CONDITIONAL CREATE, NEVER AN OVERWRITE. A record's id
+	// is its assertion second plus a hash of its content, so a byte-identical
+	// claim issued in the same second as an earlier one gets the same id. If
+	// that earlier one has since been withdrawn, overwriting it would drop its
+	// withdrawn_by pointer: the old claim would read as live and the withdrawal
+	// would dangle. So the write refuses an existing key, and then:
+	//   - the identical LIVE record already there is this same claim: done;
+	//   - Issue chose the timestamp: wait out the second and issue again;
+	//   - the caller chose it: refuse, because only the caller can move it.
+	callerStamped := r.Asserted != ""
+	for attempt := 0; ; attempt++ {
+		if !callerStamped {
+			r.Asserted = clock().UTC().Format("2006-01-02T15:04:05Z")
+		}
+		// Stamped BEFORE signing. `generator` is inside the signing base, so
+		// stamping after would produce a record that writes cleanly, parses
+		// cleanly, and never verifies again — epic 02's E4, exactly.
+		r.Generator = GetGenerator()
 
-	if err := signAndStamp(r, privateKey); err != nil {
-		return "", err
-	}
+		if err := signAndStamp(r, privateKey); err != nil {
+			return "", err
+		}
 
-	id := ID(r)
-	if err := write(site, Key(id), r); err != nil {
-		return "", err
+		id := ID(r)
+		err := createRecord(site, Key(id), r)
+		if err == nil {
+			refreshIndex(site)
+			return id, nil
+		}
+		if !errors.Is(err, storage.ErrExists) {
+			return "", err
+		}
+		if existing, lerr := Load(site, id); lerr == nil &&
+			existing.WithdrawnBy == "" && existing.Version == r.Version {
+			refreshIndex(site)
+			return id, nil
+		}
+		if callerStamped {
+			return "", fmt.Errorf("an attestation %s already exists (withdrawn, or not this claim) "+
+				"and asserting this claim at %s would overwrite it — assert it at a later time", id, r.Asserted)
+		}
+		if attempt >= 2 {
+			return "", fmt.Errorf("an attestation %s already exists and a later second could not be had: %w", id, err)
+		}
+		now := clock().UTC()
+		sleep(now.Truncate(time.Second).Add(time.Second).Sub(now))
 	}
-	refreshIndex(site)
-	return id, nil
+}
+
+// clock and sleep are issue's time source, replaceable by a test that must
+// land two issues in the same second.
+var (
+	clock = time.Now
+	sleep = time.Sleep
+)
+
+// createRecord writes a NEW record, refusing an existing key with
+// storage.ErrExists (a conditional create, enforced by the backend).
+func createRecord(site storage.Site, key string, r *Record) error {
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal attestation: %w", err)
+	}
+	data = append(data, '\n')
+	// 0644: public served content, as writeRecord.
+	if err := site.Store().Put(context.Background(), key, data, storage.IfAbsent(), storage.WithMode(0o644)); err != nil {
+		if errors.Is(err, storage.ErrExists) {
+			return err
+		}
+		return fmt.Errorf("write attestation: %w", err)
+	}
+	return nil
 }
 
 // refreshIndex brings the site's attestation entries in index.jsonl up to date,

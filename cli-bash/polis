@@ -28,7 +28,7 @@ set -eo pipefail
 #   4. Hardcoded defaults
 
 # Fixed constants (never configurable - required for discovery)
-VERSION="0.71.0"
+VERSION="0.72.0"
 WELL_KNOWN_DIR=".well-known"
 WELL_KNOWN_FILE="polis"
 
@@ -805,6 +805,51 @@ generate_version_diff() {
 # New structure: versions subdirectory in same directory as file
 # Example: posts/2025/01/my-post.md -> posts/2025/01/.versions/my-post.md
 # Directory name is configurable via VERSIONS_DIR_NAME
+# A post's chosen path, by the Go CLI's rules (cli-go/pkg/postpath): prints the
+# path in its one form, or returns 1. At least two parts of lowercase letters,
+# digits, dot, dash or underscore; not one of the site's own addresses; not a
+# date-folder lookalike; no file or script extension.
+validate_post_path() {
+    local p="${1%/}"
+    (( ${#p} <= 200 )) || return 1
+    [[ "$p" =~ ^/[a-z0-9][a-z0-9._-]{0,99}(/[a-z0-9][a-z0-9._-]{0,99})+$ ]] || return 1
+    local first="${p#/}"
+    first="${first%%/*}"
+    case "$first" in
+        _|pql|about|posts|comments|content|api|v1|mcp|oauth|assets|site|snippets|license|polis|f|gather|index|index.html|robots.txt|sitemap.xml|rsl.xml|styles.css|favicon.svg|favicon.ico|v5.js|stream.js|widget.js|drafts|follow|tags|attestations|actors) return 1 ;;
+    esac
+    [[ "$first" =~ ^[0-9]{8}$ ]] && return 1
+    local last="${p##*/}" ext=""
+    [[ "$last" == *.* ]] && ext=".${last##*.}"
+    case "${ext,,}" in
+        .md|.html|.htm|.json|.jsonl|.js|.svg) return 1 ;;
+    esac
+    echo "$p"
+}
+
+# The source key a post at a chosen path lives at.
+post_path_key() {
+    echo "$POSTS_DIR/${1#/}.md"
+}
+
+# Prints the current path of the post that lists KEY among its earlier paths
+# (it moved from there), if any: an old address stays its post's.
+post_path_held_before() {
+    [ -f "$PUBLIC_INDEX" ] || return 0
+    jq -r --arg k "$1" 'select((.previous? // []) | index($k)) | .path' "$PUBLIC_INDEX" 2>/dev/null | head -1
+}
+
+# Every source a post moved from, oldest first, as a JSON array, read from its
+# version history's MOVED_FROM lines (outside diff bodies).
+post_moved_from_json() {
+    local versions_file=$(get_versions_file_path "$1")
+    if [ ! -f "$versions_file" ]; then
+        echo "[]"
+        return
+    fi
+    awk '/^(DIFF|FULL_CONTENT)_START$/{b=1;next} /^(DIFF|FULL_CONTENT)_END$/{b=0;next} !b && /^MOVED_FROM=/{sub(/^MOVED_FROM=/,""); print}' "$versions_file" | jq -R . | jq -sc .
+}
+
 get_versions_file_path() {
     local canonical_file="$1"
     local dir=$(dirname "$canonical_file")
@@ -818,6 +863,9 @@ initialize_version_history() {
     local content_hash="$2"
     local timestamp="$3"
     local content="$4"
+    local post_path="${5:-}"
+    local path_line=""
+    [ -n "$post_path" ] && path_line="PATH=$post_path"$'\n'
 
     # Determine versions file path
     local versions_file=$(get_versions_file_path "$canonical_file")
@@ -835,7 +883,7 @@ initialize_version_history() {
 [VERSION sha256:$content_hash]
 TIMESTAMP=$timestamp
 PARENT=none
-FULL_CONTENT_START
+${path_line}FULL_CONTENT_START
 $content
 FULL_CONTENT_END
 
@@ -852,6 +900,11 @@ append_version_to_history() {
     local new_hash="$3"
     local timestamp="$4"
     local diff_content="$5"
+    local post_path="${6:-}"
+    local moved_from="${7:-}"
+    local extra_lines=""
+    [ -n "$post_path" ] && extra_lines+="PATH=$post_path"$'\n'
+    [ -n "$moved_from" ] && extra_lines+="MOVED_FROM=$moved_from"$'\n'
 
     # Determine versions file path
     local versions_file=$(get_versions_file_path "$canonical_file")
@@ -878,7 +931,7 @@ EOF
 [VERSION sha256:$new_hash]
 TIMESTAMP=$timestamp
 PARENT=sha256:$old_hash
-DIFF_START
+${extra_lines}DIFF_START
 $diff_content
 DIFF_END
 
@@ -1256,11 +1309,39 @@ normalize_url_to_md() {
     fi
 }
 
+# The signed source a comment replies to, from any address it was given (the
+# Go CLI's rule): a source stays (.html becomes .md); a page address
+# (/posts/<date>/<slug>.html or .md, /comments/..., or a post's own address
+# such as /writing/my-post) becomes its source under content/pub.polis.core/.
+# Prints it, or returns 1 for an address that names no post or comment: a new
+# comment never points at a page.
+comment_source_address() {
+    local url="$1"
+    [[ "$url" =~ ^(https?)://([^/?#]+)(/[^?#]*)?([?#].*)?$ ]] || return 1
+    local base="${BASH_REMATCH[1]}://${BASH_REMATCH[2]}/"
+    local p="${BASH_REMATCH[3]#/}"
+    local stem="${p%.html}"
+    stem="${stem%.md}"
+    [[ "$stem" == *..* || "$stem" == *//* || "$stem" == *\\* || -z "$stem" ]] && return 1
+    case "$p" in
+        content/pub.polis.core/comment/*|content/pub.polis.core/post/*)
+            echo "$base$stem.md" ;;
+        comments/*)
+            echo "${base}content/pub.polis.core/comment/${stem#comments/}.md" ;;
+        posts/*)
+            echo "${base}content/pub.polis.core/post/${stem#posts/}.md" ;;
+        *)
+            local path
+            path=$(validate_post_path "/$stem") || return 1
+            echo "${base}content/pub.polis.core/post/${path#/}.md" ;;
+    esac
+}
+
 # Check if a URL is a comment (vs a post)
-# Comments are typically in /comments/ path
+# Comments are in /comments/ (page) or content/pub.polis.core/comment/ (source)
 is_comment_url() {
     local url="$1"
-    [[ "$url" =~ /comments/ ]]
+    [[ "$url" =~ /comments/ || "$url" =~ /pub\.polis\.core/comment/ ]]
 }
 
 # Fetch root_post for a comment URL from discovery service
@@ -2566,6 +2647,18 @@ format_blessing_table() {
     info "Run 'polis blessing grant <hash>' to bless or 'polis blessing deny <hash>' to deny"
 }
 
+# Unquote a YAML-quoted frontmatter title for the index: a title stored
+# `"Re: hello"` is indexed as `Re: hello`. Same rule as the Go CLI's
+# (strip one symmetric pair of double quotes, then unescape \").
+unquote_yaml_title() {
+    local s="$1"
+    if [ "${#s}" -ge 2 ] && [ "${s:0:1}" = '"' ] && [ "${s: -1}" = '"' ]; then
+        s="${s:1:${#s}-2}"
+        s="${s//\\\"/\"}"
+    fi
+    printf '%s' "$s"
+}
+
 # Rebuild public.json index from all posts and comments
 rebuild_index() {
     info_human "Rebuilding public.jsonl index..."
@@ -2610,7 +2703,7 @@ rebuild_index() {
         fi
 
         # Extract frontmatter fields
-        local title=$(grep -m 1 '^title:' "$file" | sed 's/^title: *//')
+        local title=$(unquote_yaml_title "$(grep -m 1 '^title:' "$file" | sed 's/^title: *//')")
         local published=$(grep -m 1 '^published:' "$file" | sed 's/^published: *//')
         local version=$(grep -m 1 '^current-version:' "$file" | sed 's/^current-version: *//')
         local content_type=$(grep -m 1 '^type:' "$file" | sed 's/^type: *//')
@@ -2648,19 +2741,22 @@ rebuild_index() {
 
             comment_count=$((comment_count + 1))
         else
+            # A moved post's earlier paths, from its own version history.
+            local previous_json=$(post_moved_from_json "$file")
             jq -nc \
                 --arg type "post" \
                 --arg path "$file" \
                 --arg title "$title" \
                 --arg published "$published" \
                 --arg current_version "$version" \
+                --argjson previous "$previous_json" \
                 '{
                     type: $type,
                     path: $path,
                     title: $title,
                     published: $published,
                     current_version: $current_version
-                }' >> "$PUBLIC_INDEX"
+                } + (if ($previous | length) > 0 then {previous: $previous} else {} end)' >> "$PUBLIC_INDEX"
 
             post_count=$((post_count + 1))
         fi
@@ -2724,7 +2820,7 @@ append_to_index() {
     local entry_type="$2"  # "post" or "comment"
 
     # Extract frontmatter fields
-    local title=$(grep -m 1 '^title:' "$file_path" | sed 's/^title: *//')
+    local title=$(unquote_yaml_title "$(grep -m 1 '^title:' "$file_path" | sed 's/^title: *//')")
     local published=$(grep -m 1 '^published:' "$file_path" | sed 's/^published: *//')
     local current_version=$(grep -m 1 '^current-version:' "$file_path" | sed 's/^current-version: *//')
 
@@ -3010,11 +3106,15 @@ _register_post_with_discovery() {
     local now=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
     # Build metadata — keys sorted alphabetically to match Go json.Marshal
+    # A republish that moved the post names its old address (sorted in place).
+    local previous_url=""
+    [ -n "${4:-}" ] && previous_url="${POLIS_BASE_URL%/}/$4"
     local metadata_json=$(jq -n -c \
         --arg last_updated_at "$now" \
+        --arg previous_url "$previous_url" \
         --arg published_at "$now" \
         --arg title "$title" \
-        '{last_updated_at: $last_updated_at, published_at: $published_at, title: $title}')
+        '{last_updated_at: $last_updated_at} + (if $previous_url != "" then {previous_url: $previous_url} else {} end) + {published_at: $published_at, title: $title}')
 
     # Build canonical JSON for signing
     # CRITICAL: Field order must match Go's json.Marshal output for contentCanonicalPayload
@@ -3742,9 +3842,13 @@ cmd_comment() {
         fi
     fi
 
-    # Normalize URL to always use .md extension
-    # Discovery service stores all URLs with .md, so we normalize here for consistency
-    reply_to_url=$(normalize_url_to_md "$reply_to_url")
+    # ⛔ A comment points only at the signed source: a page address becomes
+    # the source, and an address naming no post or comment is refused.
+    local source_url
+    if ! source_url=$(comment_source_address "$reply_to_url"); then
+        error "Not a post or comment on a polis site: $reply_to_url"
+    fi
+    reply_to_url="$source_url"
 
     if [ "$JSON_MODE" = false ]; then
         echo ""
@@ -3765,8 +3869,8 @@ cmd_comment() {
             warn_human "Using immediate parent URL as root_post (may cause issues)."
             root_post="$reply_to_url"
         else
-            # Normalize root_post as well (in case discovery service returned .html)
-            root_post=$(normalize_url_to_md "$root_post")
+            # The root post's signed source as well
+            root_post=$(comment_source_address "$root_post" || normalize_url_to_md "$root_post")
             info_human "Root post: $root_post"
         fi
     else
@@ -4159,10 +4263,25 @@ cmd_preview() {
 
 # Command: polis republish <filename>
 cmd_republish() {
-    local input_file="$1"
+    local input_file=""
+    local new_path=""
+    local new_path_given=false
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --path)
+                new_path="$2"
+                new_path_given=true
+                shift 2
+                ;;
+            *)
+                [ -z "$input_file" ] && input_file="$1"
+                shift
+                ;;
+        esac
+    done
 
     if [ -z "$input_file" ]; then
-        json_error "republish" "INVALID_INPUT" "Usage: polis republish <filename>"
+        json_error "republish" "INVALID_INPUT" "Usage: polis republish <filename> [--path /writing/my-post | --path default]"
     fi
 
     if [ ! -f "$input_file" ]; then
@@ -4266,9 +4385,41 @@ cmd_republish() {
         fi
     fi
 
+    # The post's path: the one it has (its signed `path:` line, else none),
+    # unless --path changes it ("default" returns it to its date folder).
+    local current_path=""
+    local target_path=""
+    local target_file="$input_file"
+    if [ "$content_type" = "post" ]; then
+        current_path=$(extract_frontmatter_field "$input_file" "path")
+        target_path="$current_path"
+        if [ "$new_path_given" = true ]; then
+            if [ "$new_path" = "default" ] || [ -z "$new_path" ]; then
+                target_path=""
+            elif ! target_path=$(validate_post_path "$new_path"); then
+                json_error "republish" "INVALID_INPUT" "Not a usable post path: $new_path (at least two parts, e.g. /writing/my-post)"
+            fi
+        fi
+        if [ "$target_path" != "$current_path" ]; then
+            if [ -n "$target_path" ]; then
+                target_file=$(post_path_key "$target_path")
+            else
+                local orig_date="${original_published:0:10}"
+                target_file="$POSTS_DIR/${orig_date//-/}/$(basename "$input_file")"
+            fi
+            if [ "$target_file" != "$input_file" ]; then
+                if [ -e "$target_file" ] || { local holder=$(post_path_held_before "$target_file"); [ -n "$holder" ] && [ "$holder" != "$input_file" ]; }; then
+                    json_error "republish" "INVALID_INPUT" "Another post has that path: ${target_path:-$target_file}"
+                fi
+            fi
+        fi
+    fi
+    local path_line=""
+    [ -n "$target_path" ] && path_line=$'\n'"path: $target_path"
+
     # Check if content actually changed (comparing canonical hashes)
-    # Also proceed if URLs need normalization
-    if [ "$new_hash" = "$old_hash" ] && [ "$urls_need_normalization" = false ]; then
+    # Also proceed if URLs need normalization, or the post is moving
+    if [ "$new_hash" = "$old_hash" ] && [ "$urls_need_normalization" = false ] && [ "$target_file" = "$input_file" ] && [ "$target_path" = "$current_path" ]; then
         rm -f "$content_only" "$old_content"
         if [ "$JSON_MODE" = true ]; then
             json_success "republish" '{"unchanged": true, "message": "No changes detected - content hash unchanged"}'
@@ -4319,7 +4470,7 @@ published: $original_published
 generator: polis-cli/$VERSION
 current-version: sha256:$new_hash
 version-history:
-$version_history_new
+$version_history_new$path_line
 ---"
     fi
 
@@ -4358,7 +4509,7 @@ published: $original_published
 generator: polis-cli/$VERSION
 current-version: sha256:$new_hash
 version-history:
-$version_history_new
+$version_history_new$path_line
 signature: $signature
 ---"
     fi
@@ -4379,17 +4530,45 @@ signature: $signature
         error "No .versions file found. This file may have been published with an older version of polis. Please run 'polis post' on the original file again."
     fi
 
-    # Write updated canonical file
+    # Write updated canonical file (at its new place when it moves)
     # Note: content_only is now canonical (no leading blank line), so we add
     # a blank line after frontmatter for readability
-    echo "$frontmatter" > "$input_file"
-    echo "" >> "$input_file"
-    cat "$content_only" >> "$input_file"
-    success_human "Updated canonical file: $input_file"
+    local moved_from=""
+    if [ "$target_file" != "$input_file" ]; then
+        mkdir -p "$(dirname "$target_file")"
+        moved_from="$input_file"
+    fi
+    echo "$frontmatter" > "$target_file"
+    echo "" >> "$target_file"
+    cat "$content_only" >> "$target_file"
+    success_human "Updated canonical file: $target_file"
+    if [ -n "$moved_from" ]; then
+        # Its history moves with it, naming its new file; the old source goes
+        # (its address leads to the new one, from the index's earlier paths).
+        local old_versions=$(get_versions_file_path "$input_file")
+        local new_versions=$(get_versions_file_path "$target_file")
+        if [ -f "$old_versions" ]; then
+            mkdir -p "$(dirname "$new_versions")"
+            sed "s|^# CANONICAL_FILE=.*|# CANONICAL_FILE=$target_file|" "$old_versions" > "$new_versions"
+            rm -f "$old_versions"
+        fi
+        rm -f "$input_file"
+        # Its old page goes too: the old address redirects, never a stale copy.
+        local old_rest="${input_file#"$POSTS_DIR"/}"
+        old_rest="${old_rest%.md}"
+        if [[ "$old_rest" == */* && ! "${old_rest%%/*}" =~ ^[0-9]{8}$ ]]; then
+            rm -f "$old_rest.html"
+        else
+            rm -f "posts/$old_rest.html"
+        fi
+        success_human "Moved from $input_file (its old address now leads here)"
+    fi
+    versions_file=$(get_versions_file_path "$target_file")
 
-    # Append diff to version history (if we generated one)
-    if [ -n "$diff_content" ]; then
-        append_version_to_history "$input_file" "$old_hash" "$new_hash" "$timestamp" "$diff_content"
+    # Append diff to version history (if we generated one), with the post's
+    # path and where it moved from
+    if [ -n "$diff_content" ] || [ -n "$moved_from" ]; then
+        append_version_to_history "$target_file" "$old_hash" "$new_hash" "$timestamp" "$diff_content" "$target_path" "$moved_from"
         success_human "Added version sha256:${new_hash:0:13}... to .versions file"
     fi
 
@@ -4410,30 +4589,33 @@ signature: $signature
 
     # Register post with discovery service (non-fatal, matches Go CLI)
     if [ "$content_type" = "post" ]; then
-        _register_post_with_discovery "$input_file" "$new_hash" "$title"
+        _register_post_with_discovery "$target_file" "$new_hash" "$title" "$moved_from"
     fi
 
     # Output results
     if [ "$JSON_MODE" = true ]; then
         local result=$(jq -n \
-            --arg path "$input_file" \
+            --arg path "$target_file" \
+            --arg page_path "$target_path" \
+            --arg previous_path "$moved_from" \
             --arg old_hash "sha256:$old_hash" \
             --arg new_hash "sha256:$new_hash" \
             --arg timestamp "$timestamp" \
             --arg sig "$signature" \
             '{
                 file_path: $path,
+                page_path: $page_path,
                 previous_version: $old_hash,
                 new_version: $new_hash,
                 timestamp: $timestamp,
                 signature: $sig
-            }')
+            } + (if $previous_path != "" then {previous_path: $previous_path} else {} end)')
         json_success "republish" "$result"
     else
         echo ""
         success "Republishing complete!"
         echo ""
-        info "Canonical: $input_file"
+        info "Canonical: $target_file"
         if [ -f "$versions_file" ]; then
             info "Versions:  $versions_file"
         fi
@@ -6420,12 +6602,17 @@ cmd_post() {
     # Parse command-specific flags first
     local explicit_filename=""
     local explicit_title=""
+    local post_path=""
     local positional_args=()
 
     while [[ $# -gt 0 ]]; do
         case $1 in
             --filename)
                 explicit_filename="$2"
+                shift 2
+                ;;
+            --path)
+                post_path="$2"
                 shift 2
                 ;;
             --title)
@@ -6445,7 +6632,16 @@ cmd_post() {
     local input_file="$1"
 
     if [ -z "$input_file" ]; then
-        json_error "post" "INVALID_INPUT" "Usage: polis post <filename>\n       polis post - [--filename <name>] [--title <title>]"
+        json_error "post" "INVALID_INPUT" "Usage: polis post <filename> [--path /writing/my-post]\n       polis post - [--filename <name>] [--title <title>] [--path /writing/my-post]"
+    fi
+
+    # A post's chosen address (the Go CLI's rules): its source and page live there.
+    if [ -n "$post_path" ]; then
+        local normalized_path
+        if ! normalized_path=$(validate_post_path "$post_path"); then
+            json_error "post" "INVALID_INPUT" "Not a usable post path: $post_path (at least two parts, e.g. /writing/my-post; lowercase letters, digits, dots, dashes, underscores; not one of the site's own addresses)"
+        fi
+        post_path="$normalized_path"
     fi
 
     if [ ! -f "$KEYS_DIR/id_ed25519" ]; then
@@ -6573,6 +6769,19 @@ cmd_post() {
 
     # Note: base_filename is already set above in the stdin/file mode section
 
+    # A chosen path: the source lives there (taken is refused, never renamed),
+    # and the path is a signed frontmatter line.
+    local path_line=""
+    local path_key=""
+    if [ -n "$post_path" ]; then
+        path_key=$(post_path_key "$post_path")
+        if [ -e "$path_key" ] || [ -n "$(post_path_held_before "$path_key")" ]; then
+            json_error "post" "INVALID_INPUT" "Another post has that path: $post_path"
+        fi
+        mkdir -p "$(dirname "$path_key")"
+        path_line=$'\n'"path: $post_path"
+    fi
+
     # Create frontmatter (without signature first)
     local frontmatter_template="---
 title: $title
@@ -6580,7 +6789,7 @@ published: $timestamp
 generator: polis-cli/$VERSION
 current-version: sha256:$content_hash
 version-history:
-  - sha256:$content_hash ($timestamp)
+  - sha256:$content_hash ($timestamp)$path_line
 ---"
 
     # Create temporary file with frontmatter + content (for signing)
@@ -6600,19 +6809,20 @@ published: $timestamp
 generator: polis-cli/$VERSION
 current-version: sha256:$content_hash
 version-history:
-  - sha256:$content_hash ($timestamp)
+  - sha256:$content_hash ($timestamp)$path_line
 signature: $signature
 ---"
 
     # Write canonical file
     local canonical_path="$date_dir/$base_filename"
+    [ -n "$path_key" ] && canonical_path="$path_key"
     echo "$frontmatter" > "$canonical_path"
     echo "" >> "$canonical_path"
     cat "$input_file" >> "$canonical_path"
     success_human "Created canonical file: $canonical_path"
 
     # Initialize version history with full content
-    initialize_version_history "$canonical_path" "$content_hash" "$timestamp" "$content"
+    initialize_version_history "$canonical_path" "$content_hash" "$timestamp" "$content" "$post_path"
     local versions_file=$(get_versions_file_path "$canonical_path")
     success_human "Created versions file: $versions_file"
 
@@ -6715,7 +6925,67 @@ detect_current_domain() {
 # SITE REGISTRATION COMMANDS
 # ============================================================================
 
+# register_display_sites <domain>: the polis sites whose live projection names
+# <domain> or its www twin as their display website, one per line, as the
+# discovery service has witnessed them. Exit 1 when the service could not be
+# asked (the caller says so and goes ahead: a failed lookup is not a finding).
+register_display_sites() {
+    local host="$1" twin
+    if [[ "$host" == www.* ]]; then twin="${host#www.}"; else twin="www.$host"; fi
+    local h resp code body found=""
+    for h in "$host" "$twin"; do
+        resp=$(curl -s --max-time 10 -w "\n%{http_code}" -G "${DISCOVERY_SERVICE_URL}/v1/projections" \
+            --data-urlencode "display=https://$h" 2>/dev/null) || return 1
+        code=$(echo "$resp" | tail -n 1)
+        body=$(echo "$resp" | sed '$d')
+        [ "$code" = "200" ] || return 1
+        found+=$(echo "$body" | jq -r '.projections[]?.source // empty' 2>/dev/null) || return 1
+        found+=$'\n'
+    done
+    echo "$found" | grep -v -x -F -e "" -e "$host" -e "$twin" | sort -u || true
+}
+
+# register_display_check <domain> <allow>: warn before registering a domain that
+# is another polis site's display website (a display website is not a polis
+# site; registering it lists the person twice). Goes ahead only with
+# --allow-display-website or a typed "yes" at a terminal; --json and a
+# non-terminal stdin cannot be asked, so without the flag it refuses.
+register_display_check() {
+    local domain="$1" allow="$2" sites
+    if ! sites=$(register_display_sites "$domain"); then
+        warn "Could not check whether $domain is the display website of another polis site with the discovery service. Going ahead."
+        return 0
+    fi
+    [ -z "$sites" ] && return 0
+    local names
+    names=$(echo "$sites" | paste -sd ',' - | sed 's/,/, /g')
+    local msg="$domain is the display website of the polis site $names (a projection witnessed by the discovery service). Registering it as a polis site of its own lists the same person twice: once by that site shown at $domain, and once as this site. If $domain is meant to be the website that shows $names, do not register it."
+    if [ "$allow" = true ]; then
+        warn "$msg"
+        warn "--allow-display-website given: registering $domain anyway."
+        return 0
+    fi
+    if [ "$JSON_MODE" = true ] || [ ! -t 0 ]; then
+        json_error "register" "CONFIRMATION_REQUIRED" "$msg So it was not registered. To register it anyway, run polis register --allow-display-website"
+    fi
+    warn "$msg"
+    local answer=""
+    read -r -p "Register $domain as a polis site anyway? (type 'yes' to confirm) " answer || true
+    if [ "$answer" != "yes" ]; then
+        info "Registration cancelled. Nothing was registered."
+        exit 0
+    fi
+}
+
 cmd_register() {
+    local allow_display=false
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --allow-display-website) allow_display=true; shift ;;
+            *) shift ;;
+        esac
+    done
+
     # Check initialization
     if [ ! -f "$WELL_KNOWN_DIR/polis" ]; then
         if [ "$JSON_MODE" = true ]; then
@@ -6862,7 +7132,10 @@ cmd_register() {
         exit 0
     fi
 
-    # Not registered - proceed with registration
+    # Not registered - proceed with registration, unless the domain is another
+    # polis site's display website and nobody says to go ahead.
+    register_display_check "$domain" "$allow_display"
+
     info_human "Registering $domain with discovery service..."
 
     # Build canonical payload (must be compact JSON to match server-side verification)
@@ -9611,7 +9884,8 @@ main() {
             echo "  polis tag delete <name>          Delete entire tag"
             echo ""
             echo "Commands related to site administration:"
-            echo "  polis register                  List your site in the public directory (makes content discoverable)"
+            echo "  polis register [--allow-display-website]"
+            echo "                                  List your site in the public directory (makes content discoverable)"
             echo "  polis unregister [--force]      Unregister site (hard delete, requires confirmation)"
             echo "  polis render [--force]          Render markdown posts and comments to HTML"
             echo ""

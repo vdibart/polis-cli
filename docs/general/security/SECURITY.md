@@ -68,6 +68,8 @@ does not reach belongs with that project.
   projects)
 - Social engineering attacks
 - Denial of service attacks
+- Abuse on a site hosted at polis.pub (phishing, malware, spam, illegal content): that is about a site's owner, not
+  polis's code, so report it to [abuse@polis.pub](mailto:abuse@polis.pub) with the site's address
 
 ## Security Best Practices for Users
 

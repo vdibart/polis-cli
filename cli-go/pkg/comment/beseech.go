@@ -237,7 +237,7 @@ func publishAndRegisterComment(site storage.Site, commentID string, privateKey [
 	// post author blessed this comment earlier (a re-registration), which is a
 	// fact worth reflecting locally. (Never granted when beseech=false.)
 	if resp.RelationshipStatus == "granted" {
-		if err := MoveComment(site, commentID, StatusPending, StatusBlessed); err != nil {
+		if err := MoveComment(site, commentID, StatusPending, StatusBlessed, privateKey); err != nil {
 			return result, fmt.Errorf("move already-blessed comment: %w", err)
 		}
 		result.AutoBlessed = true

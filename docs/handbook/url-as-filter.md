@@ -5,6 +5,8 @@
 ⚠️ **This page describes the v4 owner app and the stream shape, both replaced.** Since 2026-11-22 every site's owner app is the **v5 app** (at `/_/`, on `/v1` only), and every site on polis.pub is on the **v5 shape**; the v4 app (`app.js`, `pql.js` routing and `/_/pql/<sentence>`) is deleted, and the stream shape is no longer supported though a site that records it still renders as before. What follows is kept as the record of how v4 worked. For the current model see [shapes](../general/concepts/shapes.md) and [architecture](../general/concepts/architecture.md).
 
 > A guided tour of the URL-as-filter thread. Source-of-truth concept docs live in [`../general/`](../general/); this tour walks the source code with you. Map of all threads: [`../../AGENTS.md`](../../AGENTS.md).
+>
+> **Scope note.** The discovery service is not in the public repository, so the files this tour names under `discovery-service/` cannot be opened here. The [PQL JSON API](../ds/developer/pql-json-api.md) is the public contract for its `/pql/`.
 
 ## The observation
 
@@ -44,7 +46,7 @@ The owner SPA's navigation dispatch. When you click any link or icon in the topb
 // ─── HANDBOOK TRAIL MARKER: URL-as-filter thread ─────────────────────
 // The URL string IS the active filter, not a tracker of it. /_/pql/<sentence>
 // gets parsed by pql.js, pushed back through history.pushState in its
-// canonical form, then handed to the v4 stream controller (stream.js) which
+// canonical form, then handed to the stream shape's controller (stream.js) which
 // re-renders the column. Concept doc: docs/general/reference/pql.md.
 // ─────────────────────────────────────────────────────────────────────
 if (path && (path.indexOf('/pql/') === 0 || path.indexOf('pql/') === 0)) {

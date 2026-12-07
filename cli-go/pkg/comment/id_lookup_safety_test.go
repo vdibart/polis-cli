@@ -79,10 +79,10 @@ func TestATraversingIDCannotDeleteOrMoveAnotherTenantsFiles(t *testing.T) {
 		t.Error("DeleteDraft accepted a traversing id")
 	}
 	// MoveComment reads the source, writes the destination and REMOVES the source.
-	if err := MoveComment(storage.At(alice), traversalTo(StatusPending), StatusPending, StatusDenied); err == nil {
+	if err := MoveComment(storage.At(alice), traversalTo(StatusPending), StatusPending, StatusDenied, nil); err == nil {
 		t.Error("MoveComment accepted a traversing id")
 	}
-	if err := MoveComment(storage.At(alice), traversalTo(StatusPending), StatusPending, StatusBlessed); err == nil {
+	if err := MoveComment(storage.At(alice), traversalTo(StatusPending), StatusPending, StatusBlessed, nil); err == nil {
 		t.Error("MoveComment to blessed accepted a traversing id")
 	}
 	if err := PublishComment(storage.At(alice), traversalTo(StatusPending)); err == nil {
@@ -118,10 +118,10 @@ func TestAnUnknownStatusIsRefused(t *testing.T) {
 	if _, err := GetComment(storage.At(alice), "secret", evil); err == nil {
 		t.Error("GetComment accepted a traversing status")
 	}
-	if err := MoveComment(storage.At(alice), "secret", evil, StatusDenied); err == nil {
+	if err := MoveComment(storage.At(alice), "secret", evil, StatusDenied, nil); err == nil {
 		t.Error("MoveComment accepted a traversing source status")
 	}
-	if err := MoveComment(storage.At(alice), "secret", StatusPending, evil); err == nil {
+	if err := MoveComment(storage.At(alice), "secret", StatusPending, evil, nil); err == nil {
 		t.Error("MoveComment accepted a traversing destination status")
 	}
 	for _, f := range bobFiles {

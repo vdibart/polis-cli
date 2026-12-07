@@ -16,7 +16,7 @@ type GrantView struct {
 	Withdrawal  string `json:"withdrawal,omitempty"`
 }
 
-// State is what Settings → Rosie shows.
+// State is what the site's Rosie settings (GET /v1/agents/rosie) report.
 type State struct {
 	// On is whether a live grant covering blessing stands.
 	On bool `json:"on"`

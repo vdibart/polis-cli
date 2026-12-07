@@ -16,10 +16,11 @@ import (
 // questions and must get the same answers, so the questions live here and the
 // callers only differ in how they got the bytes.
 //
-// ⛔ WHAT IS DELIBERATELY NOT HERE: the tenant-vs-DS comparison. That one needs
-// a third party (Clerk, in the hosted service), and it is the only one of the three that
-// catches omission and backdating. A caller that cannot run it must SAY SO
-// rather than let a clean report imply it was covered.
+// ⛔ The third question, the published chain against a discovery service's
+// record of it, is in keyhistory_record.go: it needs a third party, and it is
+// the only one that catches omission and backdating. Clerk and `polis validate`
+// share its comparison (CompareKeySequences). A run that cannot make it must
+// SAY SO rather than let a clean report imply it was covered.
 
 // ChainValidity checks that a published key history proves itself: every
 // transition signature verifies against the key it succeeded, back to genesis.
@@ -192,15 +193,3 @@ func DomainFromDIDDocument(didDoc []byte) string {
 func KeyHistoryFromWellKnownBytes(data []byte) (*site.KeyHistoryBlock, error) {
 	return site.KeyHistoryFromWellKnown(data)
 }
-
-// dsParityNotRun is what `polis validate` says about the one check it cannot
-// perform.
-//
-// ⛔ D8, AND IT IS NOT PADDING. A published chain proves it is internally
-// consistent and proves nothing about whether it is COMPLETE. The two attacks a
-// self-signed chain structurally cannot show — an entry quietly omitted, and a
-// chain quietly backdated — are exactly what a third-party witness catches, and
-// that comparison runs in Clerk, which is hosted-only. Staying silent about it
-// would let a clean report be read as "my history was checked against the
-// record", which it was not.
-const dsParityNotRun = "the published chain was checked against ITSELF, not against the discovery service's record of it. That comparison is what catches an entry quietly omitted or a chain quietly backdated — a chain can be internally perfect and still be incomplete. It runs in the hosted Clerk sweep and there is no self-hosted equivalent, so this report does not cover it."

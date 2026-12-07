@@ -50,7 +50,43 @@
     if (where === 'polis.pub' || f.mcp) out.agents.push('agent-address');
     out.agents.push('tokens', 'connections');
     if (has('/v1/site/download') || where === 'polis.pub') out.data.push('download');
+    // Your own website (a remote projection) and its webhooks, where the site
+    // offers them.
+    if (has('/v1/site/projections')) out.site.push('projection');
+    if (has('/v1/site/webhooks')) out.site.push('webhooks');
     return out;
+  }
+
+  // projectionLine is what the "Your own website" row says.
+  function projectionLine(projections, fmt) {
+    if (!projections || !projections.length) return 'None yet';
+    return projections.map(function (p) {
+      return String(p.domain || '').replace(/^https:\/\//, '') + (p.asserted ? ' · yours since ' + (fmt ? fmt(p.asserted) : p.asserted) : '');
+    }).join(' · ');
+  }
+
+  // hookLine is one webhook as its row lists it: where, when, and its state.
+  function hookLine(h) {
+    var when = h.sentence === 'all posts from me' ? 'when you post' : h.sentence === 'all comments about me' ? 'when someone comments on your posts' : h.sentence;
+    var state = h.state === 'waiting' ? 'waiting for you' + (h.created_by && h.created_by !== 'owner' ? ' · added by ' + h.created_by : '') : 'live';
+    return { to: String(h.target || '').replace(/^https?:\/\//, ''), when: when, state: state, waiting: h.state === 'waiting' };
+  }
+
+  // projectionWarnings is what a check or an add says beyond the file: that
+  // the website's domain is also registered as a polis site of its own (and
+  // how that is removed), or that this could not be checked. An add's answer
+  // carries `warnings`; a check's carries `site_check`.
+  function projectionWarnings(data) {
+    if (!data) return [];
+    if (data.warnings && data.warnings.length) return data.warnings.slice();
+    var c = data.site_check;
+    var m = c && (c.warning || c.problem);
+    return m ? [m] : [];
+  }
+
+  // The file a website serves to confirm it displays this site.
+  function projectionFile(baseURL) {
+    return JSON.stringify({ v: 'pub.polis.projection.v1', sources: [String(baseURL || '').replace(/\/+$/, '')] }, null, 2);
   }
 
   // everywhere: signing out every browser exists only where the instance
@@ -227,12 +263,44 @@
     return !open || clickY < rowsTop;
   }
 
+  // How the permission list is laid out: the description's scopes in three
+  // groups, by what granting them lets an agent do. ⭐ The groups only order
+  // the description's own list; a scope this file does not know still shows,
+  // in a last group, so none can be left out.
+  var SCOPE_GROUPS = [
+    { title: 'See', names: ['read', 'policy:read', 'notify', 'status'] },
+    { title: 'Act as you', names: ['publish', 'comment', 'bless', 'follow'] },
+    { title: 'Change your site', names: ['appearance', 'profile', 'integrations', 'policy:write'] },
+  ];
+  // SCOPE_SHORT is a granted scope in a few words, for an agent's row.
+  var SCOPE_SHORT = {
+    read: 'reads your site', publish: 'publishes', comment: 'comments', bless: 'blesses', follow: 'follows',
+    appearance: 'appearance', render: 'appearance', profile: 'profile', 'policy:read': 'reads your rules',
+    'policy:write': 'tightens your rules', notify: 'notifications', status: 'status', integrations: 'webhooks',
+  };
+  function scopeGroups(scopes) {
+    var placed = {}, out = [];
+    SCOPE_GROUPS.forEach(function (g) {
+      var items = g.names.map(function (n) { return (scopes || []).filter(function (s) { return s.name === n; })[0]; }).filter(Boolean);
+      items.forEach(function (s) { placed[s.name] = true; });
+      if (items.length) out.push({ title: g.title, scopes: items });
+    });
+    var rest = (scopes || []).filter(function (s) { return !placed[s.name]; });
+    if (rest.length) out.push({ title: 'More', scopes: rest });
+    return out;
+  }
+  function scopeShort(names) {
+    var seen = {};
+    return (names || []).map(function (n) { return SCOPE_SHORT[n] || n; }).filter(function (w) { if (seen[w]) return false; seen[w] = true; return true; });
+  }
+
   var model = {
     togglesGroup: togglesGroup,
     SHOWING: SHOWING, showing: showing, showingRules: showingRules,
     GROUPS: GROUPS, instance: instance, rows: rows, everywhere: everywhere, agentAddress: agentAddress, mcpNote: mcpNote, MCP_STEPS: MCP_STEPS,
     matches: matches, termsLine: termsLine, randomTokens: randomTokens, randomAvatar: randomAvatar, shortKey: shortKey,
-    tokenScopes: tokenScopes,
+    tokenScopes: tokenScopes, scopeGroups: scopeGroups, scopeShort: scopeShort, projectionLine: projectionLine, hookLine: hookLine, projectionFile: projectionFile,
+    projectionWarnings: projectionWarnings,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = model;
 
@@ -285,9 +353,19 @@
         .map(function (t) { return t.name; }).filter(Boolean),
       policy: d(7),
       scopes: tokenScopes(doc0),
+      projections: [], webhooks: [],
       account: null,
       keyring: Vault ? await Vault.keyring(true) : null,
     };
+    // Your own website and its webhooks, where the site offers them.
+    if (f.paths['/v1/site/projections']) {
+      var pr = await api.get('/v1/site/projections');
+      if (pr.ok) f.projections = (pr.data && pr.data.projections) || [];
+    }
+    if (f.paths['/v1/site/webhooks']) {
+      var wh = await api.get('/v1/site/webhooks');
+      if (wh.ok) f.webhooks = (wh.data && wh.data.webhooks) || [];
+    }
     // polis.pub's own account (the sign-in email), on polis.pub only.
     if (instance(caps) === 'polis.pub') {
       var acc = await api.get('/api/account/info');
@@ -331,6 +409,29 @@
         (st.previousTokens ? '<button class="slim" data-do="revert" type="button">Revert</button>' : ''));
       h += row('terms', 'Terms of use', esc(termsLine(f.license)), 'What others may do with your writing. Changes apply from now on; posts keep the terms they were signed with.', '<button class="slim" data-do="terms" type="button">Change</button>');
       h += row('rebuild', 'Something looks stale?', '', 'Rebuilds every page of your site from what you’ve written.', '<button class="slim" data-do="rebuild" type="button">Rebuild</button>');
+      if (on('projection') || on('webhooks')) h += sub('YOUR OWN WEBSITE');
+      if (on('projection')) {
+        var pj = f.projections || [];
+        h += row('projection', 'Your own website', esc(projectionLine(pj, function (iso) { return Card.fullDate(iso); })),
+          'A website you build can show your posts its own way. Add it here and it’s provably yours: it names your site, and your site signs that it’s yours. While it is, your posts’ pages live there.',
+          pj.length ? pj.map(function (p) {
+            return '<a class="slim" href="' + esc(p.domain) + '" target="_blank" rel="noopener">Visit</a><button class="slim danger" data-do="proj-remove" data-domain="' + esc(p.domain) + '" type="button">Remove</button>';
+          }).join('') : '<button class="slim" data-do="proj-add" type="button">Add a website</button>');
+      }
+      if (on('webhooks')) {
+        var hooks = f.webhooks || [];
+        var lines = hooks.map(function (hk) {
+          var l = hookLine(hk);
+          return '<div class="hook"><code>' + esc(l.to) + '</code> · ' + esc(l.when) + ' · ' + (l.waiting ? '<b>' + esc(l.state) + '</b>' : esc(l.state)) + '<br>' +
+            (l.waiting ? '<button class="link" data-do="hook-confirm" data-id="' + esc(hk.id) + '" type="button">Confirm</button>' : '') +
+            '<button class="link" data-do="hook-test" data-id="' + esc(hk.id) + '" type="button">Test</button>' +
+            '<button class="link" data-do="hook-log" data-id="' + esc(hk.id) + '" type="button">Deliveries</button>' +
+            '<button class="link" data-do="hook-remove" data-id="' + esc(hk.id) + '" type="button">Remove</button></div>';
+        }).join('');
+        h += row('webhooks', 'Webhooks', lines || 'None yet',
+          'Tell a website when you post, so it shows the new post straight away. Each one is signed, so the website knows it came from you.',
+          '<button class="slim" data-do="hook-add" type="button">Add</button>');
+      }
     }
     if (g === 'people' && on('show-straight-away')) {
       var now = showing(f.policy);
@@ -373,7 +474,9 @@
       conns.forEach(function (c, i) {
         var acted = c.last_used ? 'Connected ' + esc(fmtDate(c.created)) + ' · last acted ' + esc(fmtDate(c.last_used)) : 'Connected ' + esc(fmtDate(c.created)) + ' · has not acted yet';
         h += row(i === 0 ? 'connections' : 'connection-' + i, esc(c.name) + ' <span class="tag">your agent</span>', acted,
-          esc((c.scopes || []).join(' · ')), '<button class="slim danger" data-do="disconnect" data-grant="' + esc(c.grant_id) + '" data-name="' + esc(c.name) + '" type="button">Disconnect</button>');
+          '<span class="grants">' + scopeShort(c.scopes).map(function (w) { return '<span>' + esc(w) + '</span>'; }).join('') + '</span>',
+          '<button class="slim" data-do="change-conn" data-grant="' + esc(c.grant_id) + '" data-scopes="' + esc((c.scopes || []).join(' ')) + '" type="button">Change</button>' +
+          '<button class="slim danger" data-do="disconnect" data-grant="' + esc(c.grant_id) + '" data-name="' + esc(c.name) + '" type="button">Disconnect</button>');
       });
     }
     if (g === 'data') {
@@ -394,7 +497,8 @@
   function summary(g) {
     var f = st.f, s = f.site;
     if (g === 'you') return esc(s.author_name || '') + (f.account && f.account.email ? ' · signs in with an email code' : '');
-    if (g === 'site') return esc(Card.hostOf(s.base_url)) + ' · ' + esc(String(s.theme || '').replace(/^pub\.polis\.themes\./, '').replace(/-/g, ' ')) + ' · your terms: ' + esc(termsLine(f.license).split(':')[0].toLowerCase());
+    if (g === 'site') return esc(Card.hostOf(s.base_url)) + ' · ' + esc(String(s.theme || '').replace(/^pub\.polis\.themes\./, '').replace(/-/g, ' ')) + ' · your terms: ' + esc(termsLine(f.license).split(':')[0].toLowerCase()) +
+      ((f.projections || []).length ? ' · shown on ' + esc(String(f.projections[0].domain).replace(/^https:\/\//, '')) : '');
     if (g === 'people') {
       var s0 = showing(f.policy);
       var shown = s0 === 'anyone' ? 'Comments from anyone show straight away' : s0 === 'following' ? 'Comments from people you follow show straight away' : s0 === 'no-one' ? 'Every comment waits for you' : 'Your own rules for comments';
@@ -608,6 +712,43 @@
           load();
         });
       }
+      case 'proj-add':
+        return projectionFlow(rowEl);
+      case 'proj-remove': {
+        if (!root.confirm('Remove ' + b.dataset.domain.replace(/^https:\/\//, '') + '? Your site signs that it is no longer yours on record (nothing is deleted), and your posts’ pages come back here.')) return;
+        var pr = await api.post('/v1/site/projections/remove', { domain: b.dataset.domain });
+        if (!pr.ok) return failed(pr);
+        hint('Removed.');
+        return load();
+      }
+      case 'hook-add':
+        return webhookFlow(rowEl);
+      case 'hook-confirm': {
+        var hc = await api.post('/v1/site/webhooks/confirm', { id: b.dataset.id });
+        if (!hc.ok) return failed(hc);
+        hint('Confirmed: it delivers from now on.');
+        return load();
+      }
+      case 'hook-test': {
+        var ht = await api.post('/v1/site/webhooks/ping', { id: b.dataset.id });
+        if (!ht.ok) return failed(ht);
+        return hint(ht.data && ht.data.delivered ? 'Sent a signed ping: it answered.' : 'Sent a signed ping: it did not answer yet. See its deliveries.');
+      }
+      case 'hook-log': {
+        var hl = await api.get('/v1/site/webhooks/attempts?id=' + encodeURIComponent(b.dataset.id));
+        if (!hl.ok) return failed(hl);
+        var at = (hl.data && hl.data.attempts) || [];
+        return flowIn(rowEl, '<h4>Deliveries</h4><p>' + (at.length ? at.map(function (a) {
+          return esc(a.event) + ' · ' + esc(a.outcome.replace('_', ' ')) + (a.status ? ' · ' + a.status : '') + ' · ' + esc(fmtDate(a.at)) + (a.error ? ' · ' + esc(a.error) : '');
+        }).join('<br>') : 'Nothing delivered yet.') + '</p><div class="row2"><button class="link" data-close type="button">close</button></div>');
+      }
+      case 'hook-remove': {
+        if (!root.confirm('Remove this webhook? Nothing more is sent there.')) return;
+        var hr = await api.post('/v1/site/webhooks/remove', { id: b.dataset.id });
+        if (!hr.ok) return failed(hr);
+        hint('Removed.');
+        return load();
+      }
       case 'rebuild': {
         b.disabled = true;
         var rb = await api.post('/v1/site/rebuild', {});
@@ -626,6 +767,8 @@
         return copy(String(f.site.public_key || '').trim(), 'Copied.');
       case 'make-token':
         return tokenForm(rowEl);
+      case 'change-conn':
+        return changeForm(rowEl, b.dataset.grant, String(b.dataset.scopes || '').split(' ').filter(Boolean));
       case 'showing': {
         if (b.classList.contains('on')) return;
         var rs = await api.post('/v1/site/policy', { which: 'public', rules: showingRules(f.policy, b.dataset.v) });
@@ -739,16 +882,84 @@
   }
 
   // Make a token (3.6): name it, choose what it may do, copy it once.
+  // flowIn opens a panel under a row (the messages password's look); one at a time.
+  function flowIn(rowEl, html) {
+    var old = rowEl.querySelector('.pwflow');
+    if (old) old.remove();
+    var box = doc.createElement('div');
+    box.className = 'pwflow';
+    box.innerHTML = html;
+    rowEl.appendChild(box);
+    var c = box.querySelector('[data-close]');
+    if (c) c.onclick = function () { box.remove(); };
+    return box;
+  }
+
+  // projectionFlow: add your own website. Check finds its file; only then does
+  // the owner's own click make it yours (an agent can do every step but that).
+  function projectionFlow(rowEl) {
+    var box = flowIn(rowEl, '<h4>Add your own website</h4><p>Its address:</p><input class="pdom" placeholder="example.com" aria-label="Its address">' +
+      '<p>It must serve this at <code>/.well-known/polis-projection</code> (the polis SDK serves it for you):</p>' +
+      '<pre class="pfile">' + esc(projectionFile(st.f.site.base_url)) + '</pre>' +
+      '<div class="warn pstat">Not checked yet.</div><div class="warn psite" hidden></div>' +
+      '<div class="row2"><button class="link" data-close type="button">cancel</button><button class="slim pcopy" type="button">Copy the file</button>' +
+      '<button class="slim pcheck" type="button">Check</button><button class="slim pok" type="button" disabled>Make it yours</button></div>' +
+      '<p>This proves which website is yours. It doesn’t stop anyone copying what you publish.</p>');
+    var dom = box.querySelector('.pdom'), stat = box.querySelector('.pstat'), ok = box.querySelector('.pok'), siteWarn = box.querySelector('.psite');
+    var sayWarnings = function (data) { var w = projectionWarnings(data); siteWarn.textContent = w.join(' '); siteWarn.hidden = !w.length; return w; };
+    box.querySelector('.pcopy').onclick = function () { copy(projectionFile(st.f.site.base_url), 'Copied.'); };
+    dom.oninput = function () { ok.disabled = true; stat.textContent = 'Not checked yet.'; sayWarnings(null); };
+    box.querySelector('.pcheck').onclick = async function () {
+      stat.textContent = 'Checking…';
+      var r = await ctx.api.post('/v1/site/projections/check', { domain: dom.value.trim() });
+      if (!r.ok) { stat.textContent = r.error || 'That did not work.'; return; }
+      stat.textContent = r.data.confirmed ? 'Found: ' + r.data.domain.replace(/^https:\/\//, '') + ' names your site.' : 'Not yet: ' + (r.data.problem || 'it does not name your site') + '.';
+      sayWarnings(r.data);
+      ok.disabled = !r.data.confirmed;
+    };
+    ok.onclick = async function () {
+      var r = await ctx.api.post('/v1/site/projections', { domain: dom.value.trim() });
+      if (!r.ok) return failed(r);
+      var done = 'Signed: ' + dom.value.trim() + ' is yours, on record. Your posts’ pages now live there.';
+      var w = projectionWarnings(r.data);
+      if (!w.length) { hint(done); load(); return; }
+      // A warning must stay to be read (it says what to do), so it stays in
+      // the panel until the owner closes it.
+      box.innerHTML = '<h4>' + esc(done) + '</h4>' + w.map(function (m) { return '<div class="warn">' + esc(m) + '</div>'; }).join('') +
+        '<div class="row2"><button class="slim go" type="button">Done</button></div>';
+      box.querySelector('.go').onclick = function () { load(); };
+    };
+  }
+
+  // webhookFlow: add a webhook; its secret is shown once.
+  function webhookFlow(rowEl) {
+    var sentence = 'all posts from me';
+    var box = flowIn(rowEl, '<h4>Add a webhook</h4><p>When:</p><div class="seg hwhen"><button type="button" class="on" data-v="all posts from me">you post</button>' +
+      '<button type="button" data-v="all comments about me">someone comments on your posts</button></div>' +
+      '<p>Send a signed POST to:</p><input class="hto" placeholder="https://example.com/polis-webhook" aria-label="Send to">' +
+      '<div class="row2"><button class="link" data-close type="button">cancel</button><button class="slim hadd" type="button">Add</button></div>');
+    box.querySelectorAll('.hwhen button').forEach(function (bt) {
+      bt.onclick = function () { box.querySelectorAll('.hwhen button').forEach(function (x) { x.classList.remove('on'); }); bt.classList.add('on'); sentence = bt.dataset.v; };
+    });
+    box.querySelector('.hadd').onclick = async function () {
+      var r = await ctx.api.post('/v1/site/webhooks', { sentence: sentence, target: box.querySelector('.hto').value.trim() });
+      if (!r.ok) return failed(r);
+      var secret = (r.data && r.data.webhook && r.data.webhook.secret) || '';
+      box.innerHTML = '<h4>Its secret</h4><p>Give this to the website (as POLIS_WEBHOOK_SECRET on Vercel, say). It checks every delivery with it.</p>' +
+        '<code class="token">' + esc(secret) + '</code><div class="warn">Shown once. If you lose it, remove the webhook and add it again.</div>' +
+        '<div class="row2"><button class="slim" type="button">Copy</button><button class="link done" type="button">done</button></div>';
+      box.querySelector('.slim').onclick = function () { copy(secret, 'Copied.'); };
+      box.querySelector('.done').onclick = function () { load(); };
+    };
+  }
+
   function tokenForm(rowEl) {
     if (rowEl.querySelector('.row-edit')) return;
     var box = doc.createElement('div');
     box.className = 'row-edit';
-    box.innerHTML = '<input class="edit-in" aria-label="What the token is for" placeholder="what it is for">' +
-      '<div class="scopes">' + ((st.f && st.f.scopes) || []).map(function (s) {
-        // ⛔ Nothing is pre-ticked, policy:write least of all: its warning is said beside it.
-        return '<label><input type="checkbox" value="' + esc(s.name) + '"> ' + esc(s.sentence) +
-          (s.warning ? ' <span class="warn">' + esc(s.warning) + '</span>' : '') + '</label>';
-      }).join('') + '</div>' +
+    // ⛔ Nothing is pre-ticked, policy:write least of all: its warning is said beside it.
+    box.innerHTML = '<label class="fl"><span>What it is for</span><input class="edit-in" placeholder="a backup script, say"></label>' +
+      scopesHTML({}) +
       '<div class="edit-row"><button class="link cancel" type="button">cancel</button><button class="slim go save" type="button">Make it</button></div>';
     rowEl.appendChild(box);
     box.querySelector('.cancel').onclick = function () { box.remove(); };
@@ -762,6 +973,41 @@
         '<div class="edit-row"><button class="slim" type="button">Copy</button><button class="link done" type="button">done</button></div>';
       box.querySelector('.slim').onclick = function () { copy(token, 'Copied.'); };
       box.querySelector('.done').onclick = function () { load(); };
+    };
+  }
+
+  // scopesHTML is the permissions to tick, one to a line in the API's own
+  // sentence, grouped by what they let an agent do; has: those ticked.
+  function scopesHTML(has) {
+    return '<div class="scopes">' + scopeGroups((st.f && st.f.scopes) || []).map(function (g) {
+      return '<fieldset><legend>' + esc(g.title) + '</legend>' + g.scopes.map(function (s) {
+        return '<label class="scope' + (s.warning ? ' risky' : '') + '"><input type="checkbox" value="' + esc(s.name) + '"' + (has[s.name] ? ' checked' : '') + '>' +
+          '<span>' + esc(s.sentence) + (s.warning ? '<span class="warn">' + esc(s.warning) + '</span>' : '') + '</span></label>';
+      }).join('') + '</fieldset>';
+    }).join('') + '</div>';
+  }
+
+  // Change what a connected agent may do: the same permissions a token offers,
+  // its current ones ticked. It stays connected (a new grant replaces the old).
+  function changeForm(rowEl, grantID, current) {
+    if (rowEl.querySelector('.row-edit')) return;
+    var has = {};
+    current.forEach(function (s) { has[s === 'render' ? 'appearance' : s] = true; });
+    var box = doc.createElement('div');
+    box.className = 'row-edit';
+    box.innerHTML = '<p class="d">What it may do from now on. It stays connected; the change applies to its next request.</p>' +
+      scopesHTML(has) +
+      '<div class="edit-row"><button class="link cancel" type="button">cancel</button><button class="slim go save" type="button">Save</button></div>';
+    rowEl.appendChild(box);
+    box.querySelector('.cancel').onclick = function () { box.remove(); };
+    box.querySelector('.save').onclick = async function () {
+      var scopes = Array.prototype.map.call(box.querySelectorAll('.scopes input:checked'), function (i) { return i.value; });
+      if (!scopes.length) { hint('Choose what it may do, or disconnect it.'); return; }
+      var r = await ctx.api.post('/v1/agents/connections/change', { grant_id: grantID, scopes: scopes });
+      if (r.status === 409) { hint('Nothing changed: it already has exactly those.'); box.remove(); return; }
+      if (!r.ok) return failed(r);
+      hint('Changed. It stays connected; what it already made keeps its mark.');
+      load();
     };
   }
 

@@ -45,6 +45,12 @@ const (
 	// as space-separated scope names from the API's vocabulary. A grant for a
 	// behaviour set that names no scopes (rosie/1) has none.
 	GrantKeyScopes = "scopes"
+	// GrantKeyReplaces is OPTIONAL: the URL of an earlier grant on the same
+	// site that this one continues, when the owner changed a connection's
+	// scopes. The connection is the same agent; the earlier grant is withdrawn
+	// once this one stands. Lets anyone follow a marker's grant back through
+	// the connection's history.
+	GrantKeyReplaces = "replaces"
 )
 
 var behavioursRe = regexp.MustCompile(`^([a-z0-9][a-z0-9-]*)/([1-9][0-9]*)$`)
@@ -93,6 +99,9 @@ func checkGrant(r *Record) error {
 	}
 	if terms, ok := r.Payload[CustodyKeyTerms]; ok && !strings.HasPrefix(terms, "https://") {
 		return fmt.Errorf("payload %s=%q must be an https URL", CustodyKeyTerms, terms)
+	}
+	if prev, ok := r.Payload[GrantKeyReplaces]; ok && !strings.HasPrefix(prev, strings.TrimRight(r.Issuer, "/")+"/") {
+		return fmt.Errorf("payload %s=%q must be one of this site's own grants", GrantKeyReplaces, prev)
 	}
 	return nil
 }

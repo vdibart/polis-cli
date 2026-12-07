@@ -60,6 +60,8 @@ var seedLeavesBehind = []string{
 	".polis/api-keys.json",
 	".polis/kay/",
 	".polis/mcp/",
+	".polis/subscriptions/", // webhook secrets shared with other websites
+	".polis/dispatch/",      // the source's event log and delivery queue
 	site.InitPendingKey,
 }
 
